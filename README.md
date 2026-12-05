@@ -1,5 +1,9 @@
 # World Preview Prime for Minecraft 26.3 Fabric
 
+**由 OvOSSK 独立发布的社区模组。属于非官方 Minecraft 产品，未经 Mojang 或 Microsoft 批准，与两家公司无关联。**
+
+问题反馈请使用 [GitHub Issues](https://github.com/OvOSSK/world-preview-prime/issues)。
+
 这是面向 Minecraft 26.3 Fabric 的社区移植版，基于 [World Preview Prime 的 26.1 分支](https://github.com/Apollounknowndev/world-preview-prime/tree/4ab901c)。它可以在「创建世界」界面或单人游戏暂停菜单里预览种子的生物群系、结构、高度图和 Y 层截面。
 
 ## 安装与操作
