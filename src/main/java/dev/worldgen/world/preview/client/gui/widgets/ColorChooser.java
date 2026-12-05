@@ -1,3 +1,4 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.client.gui.widgets;
 
 import dev.worldgen.world.preview.client.WorldPreviewClient;
@@ -172,8 +173,8 @@ public class ColorChooser extends AbstractWidget implements AutoCloseable {
         if (!this.active || !this.visible || !isValidClickButton(buttonInfo) || !isMouseOver(mouseX, mouseY)) {
             return false;
         }
-        if (Minecraft.getInstance().screen != null) {
-            Minecraft.getInstance().screen.setFocused(this);
+        if (Minecraft.getInstance().gui.screen() != null) {
+            Minecraft.getInstance().gui.screen().setFocused(this);
         }
 
         double leftX = getX();

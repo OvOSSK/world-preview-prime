@@ -1,3 +1,4 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.backend;
 
 import dev.worldgen.world.preview.RenderSettings;
@@ -34,7 +35,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.SplittableRandom;
+import java.util.Comparator;
 import java.util.concurrent.*;
 import java.util.function.BiFunction;
 
@@ -62,8 +63,8 @@ public class WorkManager {
 
     private final List<WorkBatch> currentBatches = new ArrayList<>();
     private final List<Future<?>> futures = new ArrayList<>();
-    private final List<Future<?>> queueFutures = new ArrayList<>();
-    private final SplittableRandom random = new SplittableRandom();
+    private final ExecutorService lifecycleExecutor = Executors.newSingleThreadExecutor(WorldPreview.PREVIEW_THREADS);
+    private Future<?> queueFuture;
 
     private ExecutorService executorService;
     private ExecutorService queueChunksService;
@@ -71,13 +72,18 @@ public class WorkManager {
     private ChunkPos lastQueuedTopLeft;
     private ChunkPos lastQueuedBotRight;
     private int lastY;
+    private RenderSettings.RenderMode lastMode;
+    private String cacheKey;
 
-    private boolean queueIsRunning = false;
-    private boolean shouldEarlyAbortQueuing = false;
+    private volatile boolean shouldEarlyAbortQueuing = false;
 
     public WorkManager(RenderSettings renderSettings, WorldPreviewConfig config) {
         this.config = config;
         this.renderSettings = renderSettings;
+    }
+
+    public Executor lifecycleExecutor() {
+        return lifecycleExecutor;
     }
 
     public synchronized void changeWorldGenState(
@@ -87,6 +93,7 @@ public class WorkManager {
             WorldOptions _worldOptions,
             WorldDataConfiguration _worldDataConfiguration,
             PreviewStorageCacheManager _previewStorageCacheManager,
+            String _cacheKey,
             Proxy proxy,
             @Nullable Path tempDataPackDir,
             @Nullable MinecraftServer server
@@ -98,6 +105,7 @@ public class WorkManager {
         chunkGenerator = levelStem.generator();
         biomeSource = chunkGenerator.getBiomeSource();
         previewStorageCacheManager = _previewStorageCacheManager;
+        cacheKey = _cacheKey;
         chunkSampler = renderSettings.samplerType.create(renderSettings.quartStride());
         previewData = _previewData;
 
@@ -131,16 +139,15 @@ public class WorkManager {
     }
 
     /**
-     * MUST be called in the render thread and AFTER {@link #changeWorldGenState} has finished
+     * Load cached samples and start the workers after the generator has been initialized.
      */
     public void postChangeWorldGenState() {
-        // This call MAY change screens and MUST thus be called in the render thread!
-        previewStorage = previewStorageCacheManager.loadPreviewStorage(worldOptions.seed(), yMin(), yMax());
+        previewStorage = previewStorageCacheManager.loadPreviewStorage(worldOptions.seed(), yMin(), yMax(), cacheKey);
 
         // Only create the executors at the end to ensure that there are no
         // null pointer exceptions
-        executorService = Executors.newFixedThreadPool(config.numThreads());
-        queueChunksService = Executors.newSingleThreadExecutor();
+        executorService = Executors.newFixedThreadPool(config.numThreads(), WorldPreview.PREVIEW_THREADS);
+        queueChunksService = Executors.newSingleThreadExecutor(WorldPreview.PREVIEW_THREADS);
     }
 
     private void shutdownExecutors() {
@@ -155,13 +162,17 @@ public class WorkManager {
             currentBatches.clear();
         }
         try {
-            List<Future<?>> allFutures = new ArrayList<>();
-            synchronized (futures) {
-                allFutures.addAll(queueFutures);
-                allFutures.addAll(futures);
+            if (queueFuture != null) {
+                queueFuture.get();
             }
-            for (Future<?> f : allFutures) {
-                f.get();
+            synchronized (currentBatches) {
+                currentBatches.forEach(WorkBatch::cancel);
+                currentBatches.clear();
+            }
+            synchronized (futures) {
+                for (Future<?> future : futures) {
+                    future.get();
+                }
             }
         } catch (InterruptedException | ExecutionException e) {
             Thread.currentThread().interrupt();
@@ -194,8 +205,8 @@ public class WorkManager {
             }
         }
 
-        if (previewStorageCacheManager != null) {
-            previewStorageCacheManager.storePreviewStorage(worldOptions.seed(), previewStorage);
+        if (previewStorage != null) {
+            previewStorageCacheManager.storePreviewStorage(worldOptions.seed(), previewStorage, cacheKey);
         }
 
         worldOptions = null;
@@ -207,35 +218,31 @@ public class WorkManager {
         lastQueuedTopLeft = null;
         lastQueuedBotRight = null;
         lastY = Integer.MIN_VALUE;
-        queueIsRunning = false;
+        lastMode = null;
+        queueFuture = null;
         futures.clear();
         executorService = null;
         queueChunksService = null;
         previewStorageCacheManager = null;
     }
 
-    private boolean requeueOnYOnlyChange() {
-        if (config.buildFullVertChunk) {
-            return false;
-        }
-        return true;
-    }
-
-    public void queueRange(BlockPos topLeftBlock, BlockPos bottomRightBlock) {
+    public void queueRange(BlockPos topLeftBlock, BlockPos bottomRightBlock, RenderSettings.RenderMode mode) {
         final ChunkPos topLeft = ChunkPos.containing(topLeftBlock);
         final ChunkPos bottomRight = ChunkPos.containing(bottomRightBlock);
         if (executorService == null || sampleUtils == null ||
                 (
                         topLeft.equals(lastQueuedTopLeft)
                         && bottomRight.equals(lastQueuedBotRight)
-                        && (topLeftBlock.getY() == lastY || !requeueOnYOnlyChange())
+                        && mode == lastMode
+                        && !shouldEarlyAbortQueuing
+                        && (topLeftBlock.getY() == lastY || config.buildFullVertChunk)
                 )
         ) {
             return;
         }
 
         // Only have one in queue
-        if (queueIsRunning) {
+        if (queueFuture != null && !queueFuture.isDone()) {
             // Signal the current queue algorithm to hurry up and skip
             // queueing more work units / batches since they will be canceled
             // the next run anyway.
@@ -247,24 +254,18 @@ public class WorkManager {
         lastQueuedTopLeft = topLeft;
         lastQueuedBotRight = bottomRight;
         lastY = topLeftBlock.getY();
-        synchronized (futures) {
-            queueFutures.add(queueChunksService.submit(() -> queueRangeWrapper(topLeftBlock, bottomRightBlock)));
-        }
-    }
-
-    private void queueRangeWrapper(BlockPos topLeftBlock, BlockPos bottomRightBlock) {
-        queueIsRunning = true;
+        lastMode = mode;
         shouldEarlyAbortQueuing = false;
-        try {
-            queueRangeReal(topLeftBlock, bottomRightBlock);
-        } catch (Throwable e) {
-            e.printStackTrace();
-        } finally {
-            queueIsRunning = false;
-        }
+        queueFuture = queueChunksService.submit(() -> {
+            try {
+                queueRangeReal(topLeftBlock, bottomRightBlock, mode);
+            } catch (RuntimeException e) {
+                LOGGER.error("Failed to queue preview samples", e);
+            }
+        });
     }
 
-    public void queueRangeReal(BlockPos topLeftBlock, BlockPos bottomRightBlock) {
+    private void queueRangeReal(BlockPos topLeftBlock, BlockPos bottomRightBlock, RenderSettings.RenderMode mode) {
         final Instant start = Instant.now();
         final ChunkPos topLeft = ChunkPos.containing(topLeftBlock);
         final ChunkPos bottomRight = ChunkPos.containing(bottomRightBlock);
@@ -285,8 +286,15 @@ public class WorkManager {
             futures.clear();
         }
 
+        if (shouldEarlyAbortQueuing) {
+            return;
+        }
+
         // Calculate new batches
-        final List<ChunkPos> chunks = ChunkPos.rangeClosed(topLeft, bottomRight).toList();
+        final List<ChunkPos> chunks = new ArrayList<>(ChunkPos.rangeClosed(topLeft, bottomRight).toList());
+        int centerX = (topLeft.x() + bottomRight.x()) / 2;
+        int centerZ = (topLeft.z() + bottomRight.z()) / 2;
+        chunks.sort(Comparator.comparingInt(pos -> Math.abs(pos.x() - centerX) + Math.abs(pos.z() - centerZ)));
         int units = 0;
 
         // Main biomes
@@ -298,7 +306,8 @@ public class WorkManager {
         }
 
         // Height map
-        if (config.sampleHeightmap && !shouldEarlyAbortQueuing && sampleUtils.noiseGeneratorSettings() != null) {
+        boolean sampleHeightmap = config.sampleHeightmap && mode == RenderSettings.RenderMode.HEIGHTMAP;
+        if (sampleHeightmap && !shouldEarlyAbortQueuing && sampleUtils.noiseGeneratorSettings() != null) {
             LongSet queuedChunks = new LongOpenHashSet(chunks.size());
             List<ChunkPos> heightMapChunks = new ArrayList<>(chunks.size());
             final int sectionSizeExponent = PreviewSection.SHIFT - PreviewSection.QUART_TO_SECTION_SHIFT;
@@ -310,12 +319,13 @@ public class WorkManager {
                 }
             }
             units += queueForLevel(heightMapChunks, 0, 1, (pos, y) -> new HeightmapWorkUnit(chunkSampler, sampleUtils, pos, numChunks, previewData));
-        } else if (config.sampleHeightmap && !shouldEarlyAbortQueuing) {
+        } else if (sampleHeightmap && !shouldEarlyAbortQueuing) {
             units += queueForLevel(chunks, 0, 64, (pos, y) -> new SlowHeightmapWorkUnit(chunkSampler, sampleUtils, pos, previewData));
         }
 
         // Intersections
-        if (config.sampleIntersections && !shouldEarlyAbortQueuing && sampleUtils.noiseGeneratorSettings() != null) {
+        boolean sampleIntersections = config.sampleIntersections && mode == RenderSettings.RenderMode.INTERSECTIONS;
+        if (sampleIntersections && !shouldEarlyAbortQueuing && sampleUtils.noiseGeneratorSettings() != null) {
             LongSet queuedChunks = new LongOpenHashSet(chunks.size());
             List<ChunkPos> intersectChunks = new ArrayList<>(chunks.size());
             final int sectionSizeExponent = PreviewSection.SHIFT - PreviewSection.QUART_TO_SECTION_SHIFT;
@@ -327,7 +337,7 @@ public class WorkManager {
                 }
             }
             units += queueForLevel(intersectChunks, 0, 1, (pos, y) -> new IntersectionWorkUnit(chunkSampler, sampleUtils, pos, numChunks, previewData, Y_BLOCK_STRIDE));
-        } else if (config.sampleIntersections && !shouldEarlyAbortQueuing) {
+        } else if (sampleIntersections && !shouldEarlyAbortQueuing) {
             units += queueForLevel(chunks, 0, 64, (pos, y) -> new SlowIntersectionWorkUnit(chunkSampler, sampleUtils, pos, previewData, yMin(), yMax(), Y_BLOCK_STRIDE));
         }
 
@@ -381,14 +391,6 @@ public class WorkManager {
 
         if (size == 0) {
             return 0;
-        }
-
-        // Add some randomness
-        for (int i = size - 1; i > 1; --i) {
-            int randomIndexToSwap = random.nextInt(size);
-            WorkUnit temp = toQueue[randomIndexToSwap];
-            toQueue[randomIndexToSwap] = toQueue[i];
-            toQueue[i] = temp;
         }
 
         // Batch to reduce threading overhead
@@ -452,6 +454,11 @@ public class WorkManager {
 
     public int yMax() {
         return yMin() + (dimensionType == null ? 256 : dimensionType.height());
+    }
+
+    public int highestSampleY() {
+        int min = yMin();
+        return min + (yMax() - min - 1) / Y_BLOCK_STRIDE * Y_BLOCK_STRIDE;
     }
 
     public PreviewStorage previewStorage() {

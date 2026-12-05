@@ -1,3 +1,4 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.client.gui.screens.settings;
 
 import dev.worldgen.world.preview.WorldPreview;
@@ -10,7 +11,6 @@ import net.minecraft.client.gui.components.Checkbox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.tabs.GridLayoutTab;
 import net.minecraft.client.gui.layouts.GridLayout;
-import net.minecraft.network.chat.Component;
 
 import static dev.worldgen.world.preview.client.WorldPreviewComponents.SETTINGS_CACHE_CLEAR;
 import static dev.worldgen.world.preview.client.WorldPreviewComponents.SETTINGS_CACHE_CLEAR_TOOLTIP;
@@ -49,11 +49,8 @@ public class CacheTab extends GridLayoutTab {
         rowHelper.addChild(new WGLabel(minecraft.font, 0, 0, LINE_WIDTH, LINE_HEIGHT, WGLabel.TextAlignment.CENTER, SETTINGS_CACHE_DESC, 0xFFFFFF));
         rowHelper.addChild(cbGameEnable);
         rowHelper.addChild(cbNewEnable);
-        rowHelper.addChild(new WGLabel(minecraft.font, 0, 0, LINE_WIDTH, LINE_HEIGHT, WGLabel.TextAlignment.CENTER, Component.empty(), 0xFFFFFF));
-        rowHelper.addChild(btnClear);
-        rowHelper.addChild(new WGLabel(minecraft.font, 0, 0, LINE_WIDTH, LINE_HEIGHT, WGLabel.TextAlignment.CENTER, Component.empty(), 0xFFFFFF));
-        rowHelper.addChild(new WGLabel(minecraft.font, 0, 0, LINE_WIDTH, LINE_HEIGHT, WGLabel.TextAlignment.CENTER, Component.empty(), 0xFFFFFF));
         rowHelper.addChild(cbCompressEnable);
+        rowHelper.addChild(btnClear);
     }
 
     private void onClearCache(Button btn) {

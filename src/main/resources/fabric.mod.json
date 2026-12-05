@@ -2,8 +2,8 @@
 	"schemaVersion": 1,
 	"id": "world_preview",
 	"version": "${version}",
-	"name": "World preview",
-	"description": "Allows you to preview a map in the new world screen",
+	"name": "${name}",
+	"description": "Community port of World Preview Prime for Minecraft 26.3 Fabric",
 	"authors": [
 		"Apollo (Current Author)",
 		"Caeruleus Draconis (Original Author)",
@@ -12,8 +12,11 @@
 	],
 	"contact": {
 		"homepage": "https://modrinth.com/mod/world-preview-prime",
-		"sources": "https://github.com/Apollounknowndev/world-preview-prime",
-		"issues": "https://github.com/Apollounknowndev/world-preview-prime/issues"
+		"sources": "https://github.com/OvOSSK/world-preview-prime"
+	},
+	"custom": {
+		"world_preview:port_notice": "Modified for Minecraft 26.3 Fabric by the OvOSSK community fork with OpenAI Codex assistance. See NOTICE.",
+		"world_preview:upstream": "https://github.com/Apollounknowndev/world-preview-prime"
 	},
 	"license": "Apache-2.0",
 	"icon": "assets/world_preview/icon.png",
@@ -26,10 +29,9 @@
 	"mixins": [
 		"world_preview.mixins.json"
 	],
-	"accessWidener": "world_preview.ct",
 	"depends": {
-		"fabricloader": ">=0.15.11",
-		"minecraft": [">=26.1"],
+		"fabricloader": ">=${loader}",
+		"minecraft": "${minecraft}",
 		"java": ">=25",
 		"fabric-api": "*"
 	},

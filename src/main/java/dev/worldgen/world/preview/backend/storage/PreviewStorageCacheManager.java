@@ -1,3 +1,4 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.backend.storage;
 
 import dev.worldgen.world.preview.RenderSettings;
@@ -16,11 +17,11 @@ import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 
 public interface PreviewStorageCacheManager {
 
-    int CACHE_FORMAT_VERSION = 1;
+    int CACHE_FORMAT_VERSION = 2;
 
-    PreviewStorage loadPreviewStorage(long seed, int yMin, int yMax);
+    PreviewStorage loadPreviewStorage(long seed, int yMin, int yMax, String cacheKey);
 
-    void storePreviewStorage(long seed, PreviewStorage storage);
+    void storePreviewStorage(long seed, PreviewStorage storage, String cacheKey);
 
     Path cacheDir();
 

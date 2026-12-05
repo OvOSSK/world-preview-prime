@@ -1,3 +1,4 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.client.gui.screens;
 
 import dev.worldgen.world.preview.RenderSettings;
@@ -12,6 +13,7 @@ import dev.worldgen.world.preview.client.gui.PreviewDisplayDataProvider;
 import dev.worldgen.world.preview.client.gui.widgets.OldStyleImageButton;
 import dev.worldgen.world.preview.client.gui.widgets.PreviewDisplay;
 import dev.worldgen.world.preview.client.gui.widgets.ToggleButton;
+import dev.worldgen.world.preview.client.gui.widgets.YLevelSlider;
 import dev.worldgen.world.preview.client.gui.widgets.lists.BaseObjectSelectionList;
 import dev.worldgen.world.preview.client.gui.widgets.lists.BiomesList;
 import dev.worldgen.world.preview.client.gui.widgets.lists.SeedsList;
@@ -31,6 +33,7 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationContext;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.core.LayeredRegistryAccess;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
@@ -68,8 +71,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
@@ -153,21 +156,23 @@ public class PreviewContainer implements AutoCloseable, PreviewDisplayDataProvid
     private final Button switchStructures;
     private final Button switchSeeds;
     private final PreviewDisplay previewDisplay;
+    private final YLevelSlider yLevelSlider;
     private final BiomesList biomesList;
     private final StructuresList structuresList;
     private final SeedsList seedsList;
     private BiomesList.BiomeEntry[] allBiomes;
     private StructuresList.StructureEntry[] allStructures;
-    private NativeImage[] allStructureIcons;
+    private DynamicTexture[] allStructureIcons;
     private NativeImage playerIcon;
     private NativeImage spawnIcon;
     private List<SeedsList.SeedEntry> seedEntries;
     private ScreenRectangle lastScreenRectangle;
 
     private boolean inhibitUpdates = true;
+    private boolean rebuildingTabs;
     private boolean isUpdating = false;
     private boolean setupFailed = false;
-    private final Executor reloadExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService reloadExecutor = Executors.newSingleThreadExecutor(WorldPreview.PREVIEW_THREADS);
     private final Executor serverThreadPoolExecutor;
     private final AtomicInteger reloadRevision = new AtomicInteger(0);
 
@@ -183,6 +188,9 @@ public class PreviewContainer implements AutoCloseable, PreviewDisplayDataProvid
         previewMappingData = WorldPreview.biomeColorMap();
         renderSettings = WorldPreview.renderSettings();
         serverThreadPoolExecutor = WorldPreview.serverThreadPoolExecutor();
+        yLevelSlider = new YLevelSlider(renderSettings, workManager, () -> !isUpdating && !setupFailed);
+        yLevelSlider.setTooltip(Tooltip.create(Component.translatable("world_preview.preview.y_level.tooltip")));
+        toRender.add(yLevelSlider);
 
         seedEdit = new EditBox(font, 0, 0, 100, LINE_HEIGHT - 2, SEED_FIELD);
         seedEdit.setHint(SEED_FIELD);
@@ -219,10 +227,7 @@ public class PreviewContainer implements AutoCloseable, PreviewDisplayDataProvid
                 0, 0, 20, 20, /* x, y, width, height */
                 60, 20, 20, /* xTexStart, yTexStart, yDiffTex */
                 BUTTONS_TEXTURE, BUTTONS_TEX_WIDTH, BUTTONS_TEX_HEIGHT, /* resourceLocation, textureWidth, textureHeight*/
-                x -> {
-                    workManager.cancel();
-                    minecraft.setScreen(new SettingsScreen(screen, this));
-                }
+                x -> minecraft.gui.setScreen(new SettingsScreen(screen, this))
         );
         settings.setTooltip(Tooltip.create(BTN_SETTINGS));
         settings.active = false; // Do not allow clicking away until we loaded levelStemKeys
@@ -379,7 +384,7 @@ public class PreviewContainer implements AutoCloseable, PreviewDisplayDataProvid
                 .collect(
                         Collectors.toMap(
                                 x -> x.entry().key().identifier(),
-                                x -> new BiomeColorEntry(PreviewData.DataSource.MISSING, x.color(), x.isCave(), x.name())
+                                x -> new BiomeColorEntry(PreviewData.DataSource.CONFIG, x.color(), x.isCave(), x.name())
                         )
                 );
 
@@ -397,7 +402,7 @@ public class PreviewContainer implements AutoCloseable, PreviewDisplayDataProvid
                 .collect(
                         Collectors.toMap(
                                 x -> x.entry().key().identifier(),
-                                x -> new BiomeColorEntry(PreviewData.DataSource.CONFIG, x.color(), x.isCave(), x.name())
+                                x -> new BiomeColorEntry(PreviewData.DataSource.MISSING, x.color(), x.isCave(), x.name())
                         )
                 );
 
@@ -405,6 +410,14 @@ public class PreviewContainer implements AutoCloseable, PreviewDisplayDataProvid
         previewMappingData.update(defaults);
         previewMappingData.update(configured);
         updateSettings();
+    }
+
+    public void refreshSettings() {
+        updateSettings();
+    }
+
+    public void setRebuildingTabs(boolean rebuildingTabs) {
+        this.rebuildingTabs = rebuildingTabs;
     }
 
     private void selectViewMode(RenderSettings.RenderMode mode) {
@@ -431,16 +444,15 @@ public class PreviewContainer implements AutoCloseable, PreviewDisplayDataProvid
     }
 
     private synchronized void updateSettings() {
-        if (inhibitUpdates) {
+        if (inhibitUpdates || rebuildingTabs) {
             return;
         }
         inhibitUpdates = true;
         try {
-            final int revision;
-            synchronized (reloadRevision) {
-                revision = reloadRevision.incrementAndGet();
-            }
+            final int revision = reloadRevision.incrementAndGet();
             isUpdating = true;
+            setupFailed = false;
+            settings.active = false;
             CompletableFuture
                     .supplyAsync(() -> {
                         // Check if we are the latest update
@@ -449,33 +461,28 @@ public class PreviewContainer implements AutoCloseable, PreviewDisplayDataProvid
                         }
                         return dataProvider.previewWorldCreationContext();
                     }, reloadExecutor)
-                    .thenAcceptAsync(x -> {
-                        // Check if we are the latest update
-                        if (reloadRevision.get() > revision) {
+                    .thenComposeAsync(x -> {
+                        return reloadRevision.get() == revision
+                                ? prepareSettings(x, revision)
+                                : CompletableFuture.completedFuture(null);
+                    }, minecraft)
+                    .whenCompleteAsync((r, e) -> {
+                        if (reloadRevision.get() != revision) {
                             return;
                         }
-                        updateSettings_real(x);
-                        synchronized (reloadRevision) {
-                            if (reloadRevision.get() <= revision) {
-                                isUpdating = false;
-                            }
+                        isUpdating = false;
+                        setupFailed = e != null;
+                        settings.active = previewData != null;
+                        if (e != null) {
+                            LOGGER.error("Failed to initialize World Preview", e);
                         }
-                    }, minecraft)
-                    .handle((r, e) -> {
-                        if (e == null) {
-                            setupFailed = false;
-                        } else {
-                            e.printStackTrace();
-                            setupFailed = true;
-                        }
-                        return null;
-                    });
+                    }, minecraft);
         } finally {
             inhibitUpdates = false;
         }
     }
 
-    private void updateSettings_real(@Nullable WorldCreationContext wcContext) {
+    private CompletableFuture<Void> prepareSettings(@Nullable WorldCreationContext wcContext, int revision) {
         saveSeed.active = !dataProvider.seed().isEmpty() && !cfg.savedSeeds.contains(dataProvider.seed());
         updateSeedListWidget();
         seedEdit.setValue(dataProvider.seed());
@@ -495,12 +502,9 @@ public class PreviewContainer implements AutoCloseable, PreviewDisplayDataProvid
         // Basic world loading / generation setup
         WorldDataConfiguration worldDataConfiguration = dataProvider.worldDataConfiguration(wcContext);
         Registry<Biome> biomeRegistry = dataProvider.registryAccess(wcContext).lookupOrThrow(Registries.BIOME);
-        Registry<Structure> strucutreRegistry = dataProvider.registryAccess(wcContext).lookupOrThrow(Registries.STRUCTURE);
+        Registry<Structure> structureRegistry = dataProvider.registryAccess(wcContext).lookupOrThrow(Registries.STRUCTURE);
         levelStemRegistry = dataProvider.levelStemRegistry(wcContext);
         levelStemKeys = levelStemRegistry.keySet().stream().sorted(Comparator.comparing(Object::toString)).toList();
-
-        // Now that the level stem keys are loaded, allow the user to go into properties!
-        settings.active = true;
 
         if (renderSettings.dimension == null || !levelStemRegistry.containsKey(renderSettings.dimension)) {
             if (levelStemRegistry.containsKey(LevelStem.OVERWORLD)) {
@@ -523,8 +527,8 @@ public class PreviewContainer implements AutoCloseable, PreviewDisplayDataProvid
         previewData = previewMappingData.generateMapData(
                 biomeRegistry.keySet(),
                 caveBiomes,
-                strucutreRegistry.keySet(),
-                StreamSupport.stream(strucutreRegistry.getTagOrEmpty(DISPLAY_BY_DEFAULT).spliterator(), false)
+                structureRegistry.keySet(),
+                StreamSupport.stream(structureRegistry.getTagOrEmpty(DISPLAY_BY_DEFAULT).spliterator(), false)
                         .map(x -> x.unwrapKey().orElseThrow().identifier())
                         .collect(Collectors.toSet())
         );
@@ -538,47 +542,52 @@ public class PreviewContainer implements AutoCloseable, PreviewDisplayDataProvid
         // WorkManager update
         LayeredRegistryAccess<RegistryLayer> layeredRegistryAccess = dataProvider.layeredRegistryAccess(wcContext);
 
-        workManager.cancel();
+        var worldOptions = dataProvider.worldOptions(wcContext);
+        var proxy = minecraft.getProxy();
+        var packDir = dataProvider.tempDataPackDir();
+        var server = dataProvider.minecraftServer();
+        var mapping = previewData;
+        String cacheKey = dataProvider.cacheFileCompatPart();
         Runnable changeWorldGenState = () -> {
             workManager.changeWorldGenState(
                     levelStem,
                     layeredRegistryAccess,
-                    previewData,
-                    dataProvider.worldOptions(wcContext),
+                    mapping,
+                    worldOptions,
                     worldDataConfiguration,
                     dataProvider,
-                    minecraft.getProxy(),
-                    dataProvider.tempDataPackDir(),
-                    dataProvider.minecraftServer()
+                    cacheKey,
+                    proxy,
+                    packDir,
+                    server
             );
         };
 
-        // Some mods require running the server setup in a specific thread pool to switch
-        // to the server specific logic (`EffectiveSide.get().isClient()`)
-        if (serverThreadPoolExecutor != null) {
-            try {
-                CompletableFuture.runAsync(changeWorldGenState, serverThreadPoolExecutor).get();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new RuntimeException(e);
-            } catch (ExecutionException e) {
-                throw new RuntimeException(e);
+        return CompletableFuture.runAsync(() -> {
+            if (reloadRevision.get() != revision) {
+                return;
             }
-        } else {
-            changeWorldGenState.run();
-        }
+            if (serverThreadPoolExecutor != null) {
+                CompletableFuture.runAsync(changeWorldGenState, serverThreadPoolExecutor).join();
+            } else {
+                changeWorldGenState.run();
+            }
+            workManager.postChangeWorldGenState();
+            WorldPreview.writeMissingColors(Arrays.stream(mapping.biomeId2BiomeData())
+                    .filter(x -> x.dataSource() == PreviewData.DataSource.MISSING)
+                    .map(x -> x.tag().toString()).toList());
+            WorldPreview.writeMissingStructures(Arrays.stream(mapping.structId2StructData())
+                    .filter(x -> x.dataSource() == PreviewData.DataSource.MISSING)
+                    .map(x -> x.tag().toString()).toList());
+        }, workManager.lifecycleExecutor()).thenRunAsync(() -> {
+            if (reloadRevision.get() == revision) {
+                finishSettings(biomeRegistry, structureRegistry, layeredRegistryAccess);
+            }
+        }, minecraft);
+    }
 
-        // Do NOT run this in the lambda because this call might change screens
-        workManager.postChangeWorldGenState();
-
-        // Biomes
-        List<String> missing = Arrays.stream(previewData.biomeId2BiomeData())
-                .filter(x -> x.dataSource() == PreviewData.DataSource.MISSING)
-                .map(PreviewData.BiomeData::tag)
-                .map(Identifier::toString)
-                .toList();
-        WorldPreview.writeMissingColors(missing);
-
+    private void finishSettings(Registry<Biome> biomeRegistry, Registry<Structure> structureRegistry,
+                                LayeredRegistryAccess<RegistryLayer> layeredRegistryAccess) {
         allBiomes = biomeRegistry.listElements()
                 .map(x -> {
                     final short id = previewData.biome2Id().getShort(x.key().identifier().toString());
@@ -597,45 +606,18 @@ public class PreviewContainer implements AutoCloseable, PreviewDisplayDataProvid
         biomesList.replaceEntries(new ArrayList<>());
         biomesList.setSelected(null);
 
-        // Structures
-        missing = Arrays.stream(previewData.structId2StructData())
-                .filter(x -> x.dataSource() == PreviewData.DataSource.MISSING)
-                .map(PreviewData.StructureData::tag)
-                .map(Identifier::toString)
-                .toList();
-        WorldPreview.writeMissingStructures(missing);
-
         //  - Icons
         freeStructureIcons();
         ResourceManager builtinResourceManager = minecraft.getResourceManager();
-        Map<Identifier, NativeImage> icons = new HashMap<>();
-        allStructureIcons = new NativeImage[previewData.structId2StructData().length];
+        Map<Identifier, DynamicTexture> icons = new HashMap<>();
+        allStructureIcons = new DynamicTexture[previewData.structId2StructData().length];
         for (int i = 0; i < previewData.structId2StructData().length; ++i) {
             PreviewData.StructureData data = previewData.structId2StructData()[i];
-            allStructureIcons[i] = icons.computeIfAbsent(data.icon(), x -> {
-                if (x == null) {
-                    x = StructureIconEntry.UNKNOWN_ICON;
-                }
-                Optional<Resource> resource = builtinResourceManager.getResource(x);
-                if (resource.isEmpty()) {
-                    resource = workManager.sampleResourceManager().getResource(x);
-                }
-                if (resource.isEmpty()) {
-                    LOGGER.error("Failed to load structure icon: '{}'", x);
-                    resource = builtinResourceManager.getResource(StructureIconEntry.UNKNOWN_ICON);
-                }
-                if (resource.isEmpty()) {
-                    LOGGER.error("FATAL ERROR LOADING: '{}' -- unable to load fallback!", x);
-                    return new NativeImage(16, 16, true);
-                }
-                try {
-                    try(InputStream in = resource.get().open()) {
-                        return NativeImage.read(in);
-                    }
-                } catch (IOException e) {
-                    e.printStackTrace();
-                    return new NativeImage(16, 16, true);
-                }
+            Identifier icon = data.icon() == null ? StructureIconEntry.UNKNOWN_ICON : data.icon();
+            allStructureIcons[i] = icons.computeIfAbsent(icon, id -> {
+                DynamicTexture texture = new DynamicTexture(id::toString, readStructureIcon(builtinResourceManager, id));
+                texture.upload();
+                return texture;
             });
         }
 
@@ -657,7 +639,7 @@ public class PreviewContainer implements AutoCloseable, PreviewDisplayDataProvid
 
         //  - List entries
         Registry<Item> itemRegistry = layeredRegistryAccess.compositeAccess().lookupOrThrow(Registries.ITEM);
-        allStructures = strucutreRegistry.listElements()
+        allStructures = structureRegistry.listElements()
                 .map(x -> {
                     final short id = previewData.struct2Id().getShort(x.key().identifier().toString());
                     final PreviewData.StructureData structureData = previewData.structId2StructData()[id];
@@ -677,7 +659,7 @@ public class PreviewContainer implements AutoCloseable, PreviewDisplayDataProvid
         structuresList.replaceEntries(new ArrayList<>());
 
         // Finalize the GUI
-        renderSettings.resetCenter();
+        renderSettings.setY(renderSettings.center().getY());
 
         if (cfg.sampleStructures) {
             toggleShowStructures.active = true;
@@ -802,7 +784,7 @@ public class PreviewContainer implements AutoCloseable, PreviewDisplayDataProvid
             return;
         }
         final int newX = theList.getX() + (theList.active ? 4096 : -4096);
-        theList.setPosition(newX, theList.getY());
+        theList.updateSizeAndPosition(theList.getWidth(), theList.getHeight(), newX, theList.getY());
     }
 
     private void onTabButtonChange(Button btn, DisplayType type) {
@@ -864,14 +846,23 @@ public class PreviewContainer implements AutoCloseable, PreviewDisplayDataProvid
      * Stop processing
      */
     public synchronized void stop() {
+        if (inhibitUpdates) {
+            return;
+        }
         LOGGER.info("Stop generating biome data...");
         inhibitUpdates = true;
-        workManager.cancel();
+        reloadRevision.incrementAndGet();
+        isUpdating = false;
+        CompletableFuture.runAsync(workManager::cancel, workManager.lifecycleExecutor())
+                .exceptionally(error -> {
+                    LOGGER.error("Failed to stop World Preview", error);
+                    return null;
+                });
     }
 
     public void doLayout(ScreenRectangle screenRectangle) {
         if (screenRectangle == null) {
-            screenRectangle = minecraft.screen.getRectangle();
+            screenRectangle = minecraft.gui.screen().getRectangle();
         }
         lastScreenRectangle = screenRectangle;
 
@@ -885,7 +876,11 @@ public class PreviewContainer implements AutoCloseable, PreviewDisplayDataProvid
         final int expand = toggleExpand.selected ? 22 + 2 : 0;
 
         previewDisplay.setPosition(previewLeft, top + expand + 1);
-        previewDisplay.setSize(screenRectangle.right() - previewDisplay.getX() - 4, screenRectangle.bottom() - previewDisplay.getY() - 14);
+        int previewWidth = Math.max(1, screenRectangle.right() - previewDisplay.getX() - 4);
+        int heightSliderY = screenRectangle.bottom() - 20;
+        previewDisplay.setSize(previewWidth, Math.max(1, heightSliderY - previewDisplay.getY() - 3));
+        yLevelSlider.setPosition(previewLeft, heightSliderY);
+        yLevelSlider.setWidth(previewWidth);
 
         // BOTTOM
 
@@ -954,16 +949,37 @@ public class PreviewContainer implements AutoCloseable, PreviewDisplayDataProvid
 
     @Override
     public void close() {
-        workManager.cancel();
+        stop();
+        reloadExecutor.shutdownNow();
         previewDisplay.close();
         freeStructureIcons();
+    }
+
+    private NativeImage readStructureIcon(ResourceManager builtinResourceManager, Identifier icon) {
+        Optional<Resource> resource = builtinResourceManager.getResource(icon);
+        if (resource.isEmpty() && workManager.sampleResourceManager() != null) {
+            resource = workManager.sampleResourceManager().getResource(icon);
+        }
+        if (resource.isEmpty()) {
+            LOGGER.warn("Failed to load structure icon: '{}'", icon);
+            resource = builtinResourceManager.getResource(StructureIconEntry.UNKNOWN_ICON);
+        }
+        if (resource.isPresent()) {
+            try (InputStream input = resource.get().open()) {
+                return NativeImage.read(input);
+            } catch (IOException e) {
+                LOGGER.warn("Failed to read structure icon: '{}'", icon, e);
+            }
+        }
+        return new NativeImage(16, 16, true);
     }
 
     private void freeStructureIcons() {
         if (allStructureIcons == null) {
             return;
         }
-        Arrays.stream(allStructureIcons).filter(Objects::nonNull).forEach(NativeImage::close);
+        Arrays.stream(allStructureIcons).filter(Objects::nonNull).distinct().forEach(DynamicTexture::close);
+        allStructureIcons = null;
     }
 
     public List<BiomesList.BiomeEntry> allBiomes() {
@@ -989,7 +1005,7 @@ public class PreviewContainer implements AutoCloseable, PreviewDisplayDataProvid
     }
 
     @Override
-    public NativeImage[] structureIcons() {
+    public DynamicTexture[] structureIcons() {
         return allStructureIcons;
     }
 

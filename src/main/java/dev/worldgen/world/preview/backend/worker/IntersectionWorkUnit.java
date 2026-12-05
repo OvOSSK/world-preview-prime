@@ -1,21 +1,23 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.backend.worker;
 
 import dev.worldgen.world.preview.backend.color.PreviewData;
 import dev.worldgen.world.preview.backend.sampler.ChunkSampler;
 import dev.worldgen.world.preview.backend.storage.PreviewStorage;
-import dev.worldgen.world.preview.mixin.NoiseChunkAccessor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.QuartPos;
-import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Aquifer;
 import net.minecraft.world.level.levelgen.NoiseChunk;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.NoiseSettings;
+import net.minecraft.world.level.levelgen.densityfunction.DensitySampler;
+import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
+import net.minecraft.world.level.levelgen.densityfunction.ScopedDensityBuffer;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 
 public class IntersectionWorkUnit extends WorkUnit {
     private final ChunkSampler sampler;
@@ -36,115 +38,64 @@ public class IntersectionWorkUnit extends WorkUnit {
         this.yStride = yStride;
     }
 
-    private record XZPair(int x, double dX, int z, double dZ, AtomicInteger mutableLastValue) {
-        // record
-    }
-
     @Override
     protected List<WorkResult> doWork() {
-        final NoiseGeneratorSettings noiseGeneratorSettings = sampleUtils.noiseGeneratorSettings();
-
-        if (noiseGeneratorSettings == null) {
+        final NoiseGeneratorSettings generator = sampleUtils.noiseGeneratorSettings();
+        if (generator == null || isCanceled()) {
             return List.of();
         }
 
-        final NoiseSettings noiseSettings = noiseGeneratorSettings.noiseSettings();
-        final NoiseChunk noiseChunk = sampleUtils.getNoiseChunk(chunkPos, numChunks, true);
-        final BlockPos.MutableBlockPos mutableBlockPos = new BlockPos.MutableBlockPos();
+        final NoiseSettings noise = generator.noiseSettings();
+        final int minY = noise.minY();
+        final int maxY = minY + noise.height();
+        final int sampledLayers = Math.ceilDiv(noise.height(), yStride);
+        final int stride = sampler.blockStride();
+        final int columns = Math.ceilDiv(numChunks * 16, stride);
+        final int stripWidth = Math.ceilDiv(16, stride);
 
-        final int yMin = noiseSettings.minY();
-        final int yMax = yMin + noiseSettings.height();
-        final int cellWidth = noiseSettings.getCellWidth();
-        final int cellHeight = noiseSettings.getCellHeight();
-
-        final int cellMinY = Mth.floorDiv(yMin, noiseSettings.getCellHeight());
-        final int cellCountY = Mth.floorDiv(noiseSettings.height(), noiseSettings.getCellHeight());
-
-        final int minBlockX = chunkPos.getMinBlockX();
-        final int minBlockZ = chunkPos.getMinBlockZ();
-        final int cellCountXZ = (16 * numChunks) / cellWidth;
-        final int cellStrideXZ = Math.max(1, sampler.blockStride() / cellWidth);
-        final int todoArraySize = Math.max(1, cellWidth / sampler.blockStride()) * Math.max(1, cellWidth / sampler.blockStride());
-
-        final List<WorkResult> results = new ArrayList<>((yMax - yMin) / yStride);
-
-        // Initialize the results for each y-level
-        for (int y = yMin; y <= yMax; y += yStride) {
-            results.add(
-                    new WorkResult(
-                            this,
-                            QuartPos.fromBlock(y),
-                            y == this.y ? primarySection : storage.section4(chunkPos, y, flags()),
-                            new ArrayList<>(numChunks * numChunks * 4 * 4),
-                            List.of()
-                    )
-            );
+        final List<WorkResult> results = new ArrayList<>((maxY - minY) / yStride + 1);
+        for (int y = minY; y <= maxY; y += yStride) {
+            results.add(new WorkResult(this, QuartPos.fromBlock(y),
+                    y == this.y ? primarySection : storage.section4(chunkPos, y, flags()),
+                    new ArrayList<>(numChunks * numChunks * 16), List.of()));
         }
 
-        noiseChunk.initializeForFirstCellX();
-
-        try {
-            // Iterate over cell X Z Y
-            for(int cellX = 0; cellX < cellCountXZ && !isCanceled(); cellX += cellStrideXZ) {
-                noiseChunk.advanceCellX(cellX);
-
-                for(int cellZ = 0; cellZ < cellCountXZ && !isCanceled(); cellZ += cellStrideXZ) {
-
-                    List<XZPair> positions = new ArrayList<>(todoArraySize);
-                    for (int xInCell = 0; xInCell < cellWidth; xInCell += sampler.blockStride()) {
-                        for (int zInCell = 0; zInCell < cellWidth; zInCell += sampler.blockStride()) {
-                            int x = minBlockX + cellX * cellWidth + xInCell;
-                            int z = minBlockZ + cellZ * cellWidth + zInCell;
-                            positions.add(new XZPair(
-                                    x, (double) xInCell / (double) cellWidth,
-                                    z, (double) zInCell / (double) cellWidth,
-                                    new AtomicInteger(0)
-                            ));
-                        }
-                    }
-
-                    int lastCellY = Integer.MIN_VALUE;
-                    for (int yTemp = yMin; yTemp <= yMax; yTemp += yStride) {
-                        final int y = Math.min(yTemp, yMax - 1);
-                        final int cellY = Math.min(Math.floorDiv(y - yMin, cellHeight), cellCountY - 1);
-                        final int yInCell = y % cellHeight;
-                        if (cellY != lastCellY) {
-                            noiseChunk.selectCellYZ(cellY, cellZ);
-                        }
-                        noiseChunk.updateForY(y, (double) yInCell / (double) cellHeight);
-                        lastCellY = cellY;
-
-                        final WorkResult res = results.get((yTemp - yMin) / yStride);
-                        for (XZPair curr : positions) {
-                            noiseChunk.updateForX(curr.x, curr.dX);
-                            noiseChunk.updateForZ(curr.z, curr.dZ);
-
-                            BlockState blockState = ((NoiseChunkAccessor) noiseChunk).invokeGetInterpolatedState();
-                            if (blockState == null) {
-                                blockState = noiseGeneratorSettings.defaultBlock();
+        final BlockPos.MutableBlockPos position = new BlockPos.MutableBlockPos();
+        try (NoiseChunk chunk = sampleUtils.getNoiseChunk(chunkPos, numChunks)) {
+            final Aquifer aquifer = chunk.aquifer();
+            final DensitySampler.Bound terrain = chunk.cachingSamplers().get(generator.noiseRouter().finalDensity());
+            for (int offset = 0; offset < columns && !isCanceled(); offset += stripWidth) {
+                final DensityVolume volume = new DensityVolume(
+                        Math.min(stripWidth, columns - offset), sampledLayers, columns,
+                        chunkPos.getMinBlockX() + offset * stride, minY, chunkPos.getMinBlockZ(),
+                        stride, yStride, stride);
+                try (ScopedDensityBuffer density = terrain.sampleVolume(volume)) {
+                    for (int x = 0; x < volume.sizeX() && !isCanceled(); ++x) {
+                        final int blockX = volume.blockX(x);
+                        for (int z = 0; z < columns && !isCanceled(); ++z) {
+                            final int blockZ = volume.blockZ(z);
+                            short previousColor = 0;
+                            for (int layer = 0; layer < results.size(); ++layer) {
+                                final int layerY = minY + layer * yStride;
+                                final int sampleY = Math.min(layerY, maxY - 1);
+                                final float value = layer < sampledLayers
+                                        ? density.get(volume.indexUnchecked(x, layer, z))
+                                        : terrain.sampleValue(blockX, sampleY, blockZ);
+                                BlockState state = aquifer.computeSubstance(blockX, sampleY, blockZ, value);
+                                if (state == null) {
+                                    state = generator.defaultBlock();
+                                }
+                                final short color = (short) state.getMapColor(null, null).id;
+                                final short visibleColor = color == 0 && previousColor > 0 ? (short) -previousColor : color;
+                                position.set(blockX, layerY, blockZ);
+                                sampler.expandRaw(position, visibleColor, results.get(layer));
+                                previousColor = color;
                             }
-
-                            short colorId = (short) blockState.getMapColor(null, null).id;
-                            short lastId = (short) curr.mutableLastValue.getAndSet(colorId);
-
-                            // Allow "seeing through" one layer of air
-                            if (colorId == 0 && lastId > 0) {
-                                colorId = (short) -lastId;
-                            }
-
-                            mutableBlockPos.set(curr.x, yTemp, curr.z);
-                            sampler.expandRaw(mutableBlockPos, colorId, res);
                         }
                     }
                 }
-
-                // Whatever this does, but it is required...
-                noiseChunk.swapSlices();
             }
-        } finally {
-            noiseChunk.stopInterpolation();
         }
-
         return results;
     }
 

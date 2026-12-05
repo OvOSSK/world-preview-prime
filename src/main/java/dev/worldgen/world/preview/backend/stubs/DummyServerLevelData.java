@@ -1,6 +1,6 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.backend.stubs;
 
-import net.minecraft.core.BlockPos;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.storage.LevelData;
@@ -29,6 +29,10 @@ public class DummyServerLevelData implements ServerLevelData {
     @Override
     public boolean isAllowCommands() {
         return false;
+    }
+
+    @Override
+    public void setAllowCommands(boolean allowCommands) {
     }
 
     @Override

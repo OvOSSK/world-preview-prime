@@ -1,3 +1,4 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview;
 
 import dev.worldgen.world.preview.backend.sampler.ChunkSampler;
@@ -7,7 +8,9 @@ import dev.worldgen.world.preview.backend.sampler.SingleQuartSampler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
 
+import java.util.Locale;
 import java.util.function.IntFunction;
 
 import static dev.worldgen.world.preview.backend.WorkManager.Y_BLOCK_STRIDE;
@@ -25,8 +28,8 @@ import static dev.worldgen.world.preview.backend.storage.PreviewStorage.FLAG_NOI
  * Transient settings
  */
 public class RenderSettings {
-    private BlockPos center = new BlockPos(0, 0, 0);
-    private int quartExpand = 1;
+    private BlockPos center = new BlockPos(0, 64, 0);
+    private int quartExpand = 2;
     private int quartStride = 1;
     public SamplerType samplerType = SamplerType.AUTO;
     public Identifier dimension = null;
@@ -44,16 +47,19 @@ public class RenderSettings {
     }
 
     public void resetCenter() {
-        center = new BlockPos(0, WorldPreview.workManager().yMax(), 0);
+        center = new BlockPos(0, 64, 0);
+        setY(center.getY());
     }
 
-    public void incrementY() {
-        int nextY = (Math.min(center.getY() + Y_BLOCK_STRIDE, WorldPreview.workManager().yMax()) / Y_BLOCK_STRIDE) * Y_BLOCK_STRIDE;
-        center = new BlockPos(center.getX(), nextY, center.getZ());
+    public void moveY(int layers) {
+        setY(center.getY() + layers * Y_BLOCK_STRIDE);
     }
 
-    public void decrementY() {
-        int nextY = (Math.max(center.getY() - Y_BLOCK_STRIDE, WorldPreview.workManager().yMin()) / Y_BLOCK_STRIDE) * Y_BLOCK_STRIDE;
+    public void setY(int y) {
+        int minY = WorldPreview.workManager().yMin();
+        int maxY = WorldPreview.workManager().highestSampleY();
+        int clamped = Mth.clamp(y, minY, maxY);
+        int nextY = minY + ((clamped - minY) / Y_BLOCK_STRIDE) * Y_BLOCK_STRIDE;
         center = new BlockPos(center.getX(), nextY, center.getZ());
     }
 
@@ -123,7 +129,7 @@ public class RenderSettings {
         }
 
         public Component toComponent() {
-            return Component.literal(name().replace("NOISE_", ""));
+            return Component.translatable("world_preview.preview.mode." + name().toLowerCase(Locale.ROOT));
         }
     }
 

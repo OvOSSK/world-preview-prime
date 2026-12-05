@@ -1,5 +1,6 @@
 {
-  "name": "Overworld",
+  "_port_notice": "Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.",
+  "name": "world_preview.dimension.minecraft.overworld",
   "minY": 32,
   "maxY": 255
 }

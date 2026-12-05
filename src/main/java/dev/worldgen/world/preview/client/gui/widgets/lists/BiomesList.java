@@ -1,5 +1,7 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.client.gui.widgets.lists;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.worldgen.world.preview.backend.color.PreviewData;
 import dev.worldgen.world.preview.client.WorldPreviewClient;
 import dev.worldgen.world.preview.client.gui.screens.PreviewContainer;
@@ -181,7 +183,7 @@ public class BiomesList extends BaseObjectSelectionList<BiomesList.BiomeEntry> {
 
         @Override
         public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-            if (event.button() != 0) {
+            if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) {
                 return false;
             }
 

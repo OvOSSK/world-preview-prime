@@ -1,0 +1,16 @@
+World Preview Prime — community port for Minecraft 26.3 Fabric
+
+This port is based on World Preview Prime (Apollounknowndev), derived from
+World Preview (Caeruleus Draconis). Original author, contributor and copyright
+notices are preserved in the project metadata, source files and Git history.
+
+Upstream: https://github.com/Apollounknowndev/world-preview-prime
+Original project: https://github.com/caeruleusDraconis/world-preview
+Reference fork: https://github.com/TKFT/World-Preview-TFC
+Upstream base: 4ab901c on the 26.1 branch.
+
+OvOSSK requested the Minecraft 26.3 Fabric port. OpenAI Codex assisted with
+porting, localization, verification and source publication. Modified files
+carry a port notice. See CHANGELOG.md and the Git history for the changes.
+
+Distributed under the Apache License, Version 2.0, included in LICENSE.

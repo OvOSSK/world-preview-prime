@@ -1,3 +1,4 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview;
 
 import dev.worldgen.world.preview.backend.WorkManager;
@@ -31,11 +32,13 @@ import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ThreadFactory;
 import java.util.stream.Collectors;
 
 public class WorldPreview {
     public static final String MOD_ID = "world_preview";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+    public static final ThreadFactory PREVIEW_THREADS = Thread.ofPlatform().daemon().name("world-preview-", 0).factory();
     private static final Gson GSON = new GsonBuilder().serializeNulls().setPrettyPrinting().create();
     
     //? if fabric {
@@ -63,7 +66,6 @@ public class WorldPreview {
 
         loadConfig();
 
-        renderSettings = new RenderSettings();
         workManager = new WorkManager(renderSettings, config);
         previewMappingData = new PreviewMappingData();
     }

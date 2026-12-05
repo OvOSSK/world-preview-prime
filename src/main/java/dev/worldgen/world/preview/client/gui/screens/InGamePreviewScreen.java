@@ -1,3 +1,4 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.client.gui.screens;
 
 import dev.worldgen.world.preview.WorldPreview;
@@ -29,9 +30,6 @@ import org.jetbrains.annotations.Nullable;
 import java.nio.file.Path;
 import java.security.InvalidParameterException;
 
-import static dev.worldgen.world.preview.client.WorldPreviewComponents.LOADING_PREVIEW;
-import static dev.worldgen.world.preview.client.WorldPreviewComponents.SAVING_PREVIEW;
-
 public class InGamePreviewScreen extends Screen implements PreviewContainerDataProvider {
     private IntegratedServer integratedServer;
     private PreviewContainer previewContainer;
@@ -55,7 +53,7 @@ public class InGamePreviewScreen extends Screen implements PreviewContainerDataP
             
             var player = this.minecraft.player;
             if (player != null) {
-                previewContainer.previewDisplay().setPosition(player.getX(), player.getZ());
+                previewContainer.previewDisplay().centerHorizontally(player.getX(), player.getZ());
             }
         }
 
@@ -93,29 +91,21 @@ public class InGamePreviewScreen extends Screen implements PreviewContainerDataP
         return previewDir;
     }
 
-    private String filename() {
-        return String.format("%s.zip", cacheFileCompatPart());
-    }
-
     @Override
-    public void storePreviewStorage(long seed, PreviewStorage storage) {
+    public void storePreviewStorage(long seed, PreviewStorage storage, String cacheKey) {
         if (!WorldPreview.cfg().cacheInGame) {
             return;
         }
-        minecraft.setScreen(new PreviewCacheLoadingScreen(SAVING_PREVIEW));
-        writeCacheFile(previewContainer.workManager().previewStorage(), cacheDir().resolve(filename()));
+        writeCacheFile(storage, cacheDir().resolve(cacheKey + ".zip"));
     }
 
     @Override
-    public PreviewStorage loadPreviewStorage(long seed, int yMin, int yMax) {
+    public PreviewStorage loadPreviewStorage(long seed, int yMin, int yMax, String cacheKey) {
         if (!WorldPreview.cfg().cacheInGame) {
             return new PreviewStorage(yMin, yMax);
         }
 
-        minecraft.setScreen(new PreviewCacheLoadingScreen(LOADING_PREVIEW));
-        final PreviewStorage res = readCacheFile(yMin, yMax, cacheDir().resolve(filename()));
-        minecraft.setScreen(this);
-        return res;
+        return readCacheFile(yMin, yMax, cacheDir().resolve(cacheKey + ".zip"));
     }
 
     /**

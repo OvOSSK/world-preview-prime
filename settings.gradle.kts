@@ -1,3 +1,4 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 pluginManagement {
     repositories {
         mavenLocal()
@@ -38,11 +39,8 @@ stonecutter {
             for (loader in loaders) version("$project-$loader", version).buildscript("build.$loader.gradle.kts")
         }
 
-        // See https://stonecutter.kikugie.dev/wiki/start/#choosing-minecraft-versions
-        //match("21.1", "fabric", "neoforge", version = "1.21.1")
-        match("26.1", "fabric", "neoforge", version = "26.1.2")
-        //match("26.2", "fabric", "neoforge", version = "26.2")
-        vcsVersion = "26.1-fabric"
+        match("26.3", "fabric")
+        vcsVersion = "26.3-fabric"
     }
 }
 

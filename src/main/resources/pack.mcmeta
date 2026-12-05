@@ -1,12 +1,8 @@
 {
+    "_port_notice": "Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.",
     "pack": {
         "description": "World Preview resources",
-        "pack_format": 48,
-        "supported_formats": [
-            48,
-            101
-        ],
-        "min_format": 48,
-        "max_format": 101
+        "min_format": [97, 1],
+        "max_format": [121, 0]
     }
 }

@@ -1,3 +1,4 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.backend.worker;
 
 import dev.worldgen.world.preview.backend.color.PreviewData;
@@ -15,7 +16,7 @@ public class WorkBatch {
     public final List<WorkUnit> workUnits;
     private final Object completedSynchro;
     private final PreviewData previewData;
-    private boolean isCanceled = false;
+    private volatile boolean isCanceled = false;
 
     public WorkBatch(List<WorkUnit> workUnits, Object completedSynchro, PreviewData previewData) {
         this.workUnits = workUnits;

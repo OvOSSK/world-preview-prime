@@ -1,3 +1,4 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview;
 
 import java.util.ArrayList;
@@ -13,19 +14,19 @@ public class WorldPreviewConfig {
     public boolean showFrameTime = false;
     public boolean buildFullVertChunk = false;
     public boolean backgroundSampleVertChunk = false;
-    public boolean sampleStructures = false;
-    public boolean sampleHeightmap = false;
-    public boolean sampleIntersections = false;
+    public boolean sampleStructures = true;
+    public boolean sampleHeightmap = true;
+    public boolean sampleIntersections = true;
     public boolean storeNoiseSamples = false;
     public int heightmapMinY = 32;
     public int heightmapMaxY = 255;
     public boolean onlySampleInVisualRange = true;
-    public boolean cacheInGame = true;
+    public boolean cacheInGame = false;
     public boolean cacheInNew = false;
     public boolean enableCompression = true;
     public String colorMap = "world_preview:inferno";
 
-    private int numThreads = Math.max(Runtime.getRuntime().availableProcessors() - 1, 1);
+    private int numThreads = Math.clamp(Runtime.getRuntime().availableProcessors() / 4, 1, 4);
 
     public int numThreads() {
         setNumThreads(numThreads);

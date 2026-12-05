@@ -1,3 +1,4 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.client.gui.screens.settings;
 
 import dev.worldgen.world.preview.WorldPreview;
@@ -18,6 +19,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.tabs.Tab;
 import net.minecraft.client.gui.layouts.FrameLayout;
 import net.minecraft.client.gui.layouts.GridLayout;
+import net.minecraft.client.gui.layouts.Layout;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.core.Holder;
 import net.minecraft.network.chat.Component;
@@ -215,6 +217,11 @@ public class BiomesTab implements Tab, AutoCloseable {
     public void visitChildren(Consumer<AbstractWidget> consumer) {
         toRender.forEach(consumer);
         layout.visitWidgets(consumer);
+    }
+
+    @Override
+    public Layout getLayout() {
+        return layout;
     }
 
     @Override

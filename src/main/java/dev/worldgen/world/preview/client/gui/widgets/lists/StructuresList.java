@@ -1,8 +1,8 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.client.gui.widgets.lists;
 
 import dev.worldgen.world.preview.client.WorldPreviewClient;
 import dev.worldgen.world.preview.client.gui.widgets.ToggleButton;
-import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -32,7 +32,7 @@ public class StructuresList extends BaseObjectSelectionList<StructuresList.Struc
         super(minecraft, width, height, x, y, 24);
     }
 
-    public StructureEntry createEntry(short id, Identifier resourceLocation, NativeImage icon, Item item, String name, boolean show, boolean showByDefault) {
+    public StructureEntry createEntry(short id, Identifier resourceLocation, DynamicTexture icon, Item item, String name, boolean show, boolean showByDefault) {
         return new StructureEntry(id, resourceLocation, icon, item, name, show, showByDefault);
     }
 
@@ -50,12 +50,9 @@ public class StructuresList extends BaseObjectSelectionList<StructuresList.Struc
 
     public class StructureEntry extends BaseObjectSelectionList.Entry<StructuresList.StructureEntry> implements StructureRenderInfo {
         private final short id;
-        private final NativeImage icon;
         private final Item item;
         private final ItemStack itemStack;
         private final DynamicTexture iconTexture;
-        private final int iconWidth;
-        private final int iconHeight;
         private final String name;
         private final Tooltip tooltip;
         private final boolean showByDefault;
@@ -64,14 +61,11 @@ public class StructuresList extends BaseObjectSelectionList<StructuresList.Struc
         private boolean show;
         public final ToggleButton toggleVisible;
 
-        public StructureEntry(short id, Identifier resourceLocation, @NotNull NativeImage icon, @Nullable Item item, String name, boolean show, boolean showByDefault) {
+        public StructureEntry(short id, Identifier resourceLocation, DynamicTexture icon, @Nullable Item item, String name, boolean show, boolean showByDefault) {
             this.id = id;
             this.item = item;
             this.itemStack = this.item == null ? null : new ItemStack(this.item, 1);
-            this.icon = icon;
-            this.iconTexture = new DynamicTexture(() -> "world_preview:structure_icon", this.icon);
-            this.iconWidth = this.icon.getWidth();
-            this.iconHeight = this.icon.getHeight();
+            this.iconTexture = icon;
             this.showByDefault = showByDefault;
             this.show = show;
             this.toggleVisible = new ToggleButton(
@@ -81,14 +75,20 @@ public class StructuresList extends BaseObjectSelectionList<StructuresList.Struc
                     this::toggleVisible
             );
 
-            this.iconTexture.upload();
             this.toggleVisible.selected = show;
 
             this.isPrimaryNamespace = resourceLocation.getNamespace().equals("minecraft");
-            if (Objects.equals(resourceLocation.toString(), name) || name == null) {
-                this.name = WorldPreviewClient.toTitleCase(resourceLocation.getPath().replace("_", " "));
+            if (name != null && !Objects.equals(resourceLocation.toString(), name)) {
+                this.name = Component.translatableWithFallback(name, name).getString();
+            } else if (isPrimaryNamespace && resourceLocation.getPath().startsWith("abandoned_camp_")) {
+                String biome = resourceLocation.getPath().substring("abandoned_camp_".length());
+                Component biomeName = Component.translatableWithFallback("biome.minecraft." + biome,
+                        WorldPreviewClient.toTitleCase(biome.replace('_', ' ')));
+                this.name = Component.translatable("world_preview.structure.abandoned_camp", biomeName).getString();
             } else {
-                this.name = name;
+                String fallback = WorldPreviewClient.toTitleCase(resourceLocation.getPath().replace('_', ' '));
+                this.name = Component.translatableWithFallback(
+                        resourceLocation.toLanguageKey("world_preview.structure"), fallback).getString();
             }
 
             String tag = "§5§o" + resourceLocation.getNamespace() + "§r\n§9" + resourceLocation.getPath() + "§r";
@@ -131,8 +131,8 @@ public class StructuresList extends BaseObjectSelectionList<StructuresList.Struc
 
             final int xMin = left + 2;
             final int yMin = top + 2;
-            final int xMax = xMin + iconWidth;
-            final int yMax = yMin + iconHeight;
+            final int xMax = xMin + 16;
+            final int yMax = yMin + 16;
 
             String formatName = isPrimaryNamespace ? name : "§o" + name;
             graphics.text(minecraft.font, formatName, left + 16 + 4, top + 6, 0xFFFFFFFF);

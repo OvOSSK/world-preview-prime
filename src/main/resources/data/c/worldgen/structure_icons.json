@@ -1,5 +1,6 @@
 {
   "minecraft:ancient_city": {
+    "_port_notice": "Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.",
     "item": "minecraft:sculk"
   },
   "minecraft:bastion_remnant": {
@@ -7,18 +8,18 @@
   },
   "minecraft:shipwreck_beached": {
     "item": "minecraft:oak_chest_boat",
-    "name": "Beached Shipwreck"
+    "name": "world_preview.structure.minecraft.shipwreck_beached"
   },
   "minecraft:end_city": {
     "item": "minecraft:purpur_pillar"
   },
   "minecraft:desert_pyramid": {
     "item": "minecraft:skull_pottery_sherd",
-    "name": "Desert Temple"
+    "name": "world_preview.structure.minecraft.desert_pyramid"
   },
   "minecraft:fortress": {
     "item": "minecraft:nether_bricks",
-    "name": "Nether Fortress"
+    "name": "world_preview.structure.minecraft.fortress"
   },
   "minecraft:swamp_hut": {
     "item": "minecraft:flower_pot"
@@ -28,39 +29,39 @@
   },
   "minecraft:ruined_portal_desert": {
     "item": "minecraft:netherrack",
-    "name": "Desert Ruined Portal"
+    "name": "world_preview.structure.minecraft.ruined_portal_desert"
   },
   "minecraft:ruined_portal_jungle": {
     "item": "minecraft:netherrack",
-    "name": "Jungle Ruined Portal"
+    "name": "world_preview.structure.minecraft.ruined_portal_jungle"
   },
   "minecraft:ruined_portal_mountain": {
     "item": "minecraft:netherrack",
-    "name": "Mountain Ruined Portal"
+    "name": "world_preview.structure.minecraft.ruined_portal_mountain"
   },
   "minecraft:ruined_portal_nether": {
     "item": "minecraft:netherrack",
-    "name": "Nether Ruined Portal"
+    "name": "world_preview.structure.minecraft.ruined_portal_nether"
   },
   "minecraft:ruined_portal_ocean": {
     "item": "minecraft:netherrack",
-    "name": "Ocean Ruined Portal"
+    "name": "world_preview.structure.minecraft.ruined_portal_ocean"
   },
   "minecraft:ruined_portal_swamp": {
     "item": "minecraft:netherrack",
-    "name": "Swamp Ruined Portal"
+    "name": "world_preview.structure.minecraft.ruined_portal_swamp"
   },
   "minecraft:jungle_pyramid": {
     "item": "minecraft:mossy_cobblestone",
-    "name": "Jungle Temple"
+    "name": "world_preview.structure.minecraft.jungle_pyramid"
   },
   "minecraft:monument": {
     "item": "minecraft:prismarine_bricks",
-    "name": "Ocean Monument"
+    "name": "world_preview.structure.minecraft.monument"
   },
   "minecraft:mansion": {
     "item": "minecraft:dark_oak_planks",
-    "name": "Woodland Mansion"
+    "name": "world_preview.structure.minecraft.mansion"
   },
   "minecraft:buried_treasure": {
     "item": "minecraft:chest"
@@ -88,37 +89,91 @@
   },
   "minecraft:ocean_ruin_cold": {
     "item": "minecraft:stone_bricks",
-    "name": "Cold Ocean Ruins"
+    "name": "world_preview.structure.minecraft.ocean_ruin_cold"
   },
   "minecraft:ocean_ruin_warm": {
     "item": "minecraft:chiseled_sandstone",
-    "name": "Warm Ocean Ruins"
+    "name": "world_preview.structure.minecraft.ocean_ruin_warm"
   },
   "minecraft:mineshaft": {
     "item": "minecraft:rail"
   },
   "minecraft:mineshaft_mesa": {
     "item": "minecraft:powered_rail",
-    "name": "Mesa Mineshaft"
+    "name": "world_preview.structure.minecraft.mineshaft_mesa"
   },
   "minecraft:village_plains": {
     "item": "minecraft:oak_stairs",
-    "name": "Plains Village"
+    "name": "world_preview.structure.minecraft.village_plains"
   },
   "minecraft:village_desert": {
     "item": "minecraft:sandstone_stairs",
-    "name": "Desert Village"
+    "name": "world_preview.structure.minecraft.village_desert"
   },
   "minecraft:village_savanna": {
     "item": "minecraft:acacia_stairs",
-    "name": "Savanna Village"
+    "name": "world_preview.structure.minecraft.village_savanna"
   },
   "minecraft:village_snowy": {
     "item": "minecraft:packed_ice",
-    "name": "Snowy Village"
+    "name": "world_preview.structure.minecraft.village_snowy"
   },
   "minecraft:village_taiga": {
     "item": "minecraft:spruce_log",
-    "name": "Taiga Village"
+    "name": "world_preview.structure.minecraft.village_taiga"
+  },
+  "minecraft:abandoned_camp_bamboo_jungle": {
+    "texture": "minecraft:textures/map/decorations/abandoned_camp.png"
+  },
+  "minecraft:abandoned_camp_birch_forest": {
+    "texture": "minecraft:textures/map/decorations/abandoned_camp.png"
+  },
+  "minecraft:abandoned_camp_cherry_grove": {
+    "texture": "minecraft:textures/map/decorations/abandoned_camp.png"
+  },
+  "minecraft:abandoned_camp_dappled_forest": {
+    "texture": "minecraft:textures/map/decorations/abandoned_camp.png"
+  },
+  "minecraft:abandoned_camp_flower_forest": {
+    "texture": "minecraft:textures/map/decorations/abandoned_camp.png"
+  },
+  "minecraft:abandoned_camp_forest": {
+    "texture": "minecraft:textures/map/decorations/abandoned_camp.png"
+  },
+  "minecraft:abandoned_camp_meadow": {
+    "texture": "minecraft:textures/map/decorations/abandoned_camp.png"
+  },
+  "minecraft:abandoned_camp_old_growth_birch_forest": {
+    "texture": "minecraft:textures/map/decorations/abandoned_camp.png"
+  },
+  "minecraft:abandoned_camp_old_growth_pine_taiga": {
+    "texture": "minecraft:textures/map/decorations/abandoned_camp.png"
+  },
+  "minecraft:abandoned_camp_old_growth_spruce_taiga": {
+    "texture": "minecraft:textures/map/decorations/abandoned_camp.png"
+  },
+  "minecraft:abandoned_camp_pale_garden": {
+    "texture": "minecraft:textures/map/decorations/abandoned_camp.png"
+  },
+  "minecraft:abandoned_camp_savanna": {
+    "texture": "minecraft:textures/map/decorations/abandoned_camp.png"
+  },
+  "minecraft:abandoned_camp_snowy_taiga": {
+    "texture": "minecraft:textures/map/decorations/abandoned_camp.png"
+  },
+  "minecraft:abandoned_camp_sparse_jungle": {
+    "texture": "minecraft:textures/map/decorations/abandoned_camp.png"
+  },
+  "minecraft:abandoned_camp_swamp": {
+    "texture": "minecraft:textures/map/decorations/abandoned_camp.png"
+  },
+  "minecraft:abandoned_camp_taiga": {
+    "texture": "minecraft:textures/map/decorations/abandoned_camp.png"
+  },
+  "minecraft:abandoned_camp_windswept_forest": {
+    "texture": "minecraft:textures/map/decorations/abandoned_camp.png"
+  },
+  "minecraft:abandoned_camp_wooded_badlands": {
+    "texture": "minecraft:textures/map/decorations/abandoned_camp.png"
   }
 }

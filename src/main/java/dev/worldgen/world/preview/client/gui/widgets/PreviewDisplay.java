@@ -1,3 +1,4 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.client.gui.widgets;
 
 import dev.worldgen.world.preview.RenderSettings;
@@ -10,6 +11,7 @@ import dev.worldgen.world.preview.backend.storage.PreviewStorage;
 import dev.worldgen.world.preview.client.WorldPreviewClient;
 import dev.worldgen.world.preview.client.gui.PreviewDisplayDataProvider;
 import dev.worldgen.world.preview.client.gui.widgets.lists.BiomesList;
+import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.NativeImage;
 import it.unimi.dsi.fastutil.shorts.Short2LongMap;
 import it.unimi.dsi.fastutil.shorts.Short2LongOpenHashMap;
@@ -56,12 +58,11 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
     private int[] heightColorMap;
     private int[] noiseColorMap;
     private boolean[] cavesMap;
-    private IconData[] structureIcons;
+    private DynamicTexture[] structureIcons;
     private IconData playerIcon;
     private IconData spawnIcon;
     private ItemStack[] structureItems;
     private PreviewDisplayDataProvider.StructureRenderInfo[] structureRenderInfoMap;
-    private final NativeImage dummyIcon;
 
     private Component coordinatesCopiedMsg = null;
     private Instant coordinatesCopiedTime = null;
@@ -86,12 +87,7 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
 
     private boolean clicked = false;
 
-    private record IconData(@NotNull NativeImage img, @NotNull DynamicTexture texture) {
-        public void close() {
-            texture.close();
-            img.close();
-        }
-    }
+    private record IconData(@NotNull NativeImage img, @NotNull DynamicTexture texture) {}
 
     public PreviewDisplay(Minecraft minecraft, PreviewDisplayDataProvider dataProvider, Component component) {
         super(0, 0, 100, 100, component);
@@ -102,8 +98,7 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
         this.visibleStructures = new Short2LongOpenHashMap();
         this.renderSettings = WorldPreview.renderSettings();
         this.config = WorldPreview.cfg();
-        this.dummyIcon = new NativeImage(16, 16, true);
-        this.structureIcons = new IconData[0];
+        this.structureIcons = new DynamicTexture[0];
         resizeImage();
     }
 
@@ -123,9 +118,15 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
     public void setSize(int width, int height) {
         this.width = width;
         this.height = height;
-        this.texWidth = this.width * (int) minecraft.getWindow().getGuiScale();
-        this.texHeight = this.height * (int) minecraft.getWindow().getGuiScale();
-        resizeImage();
+        int scale = (int) minecraft.getWindow().getGuiScale();
+        int newWidth = width * scale;
+        int newHeight = height * scale;
+        scaleBlockPos = (QuartPos.SIZE / renderSettings.quartExpand()) * renderSettings.quartStride();
+        if (newWidth != texWidth || newHeight != texHeight) {
+            texWidth = newWidth;
+            texHeight = newHeight;
+            resizeImage();
+        }
     }
 
     public void reloadData() {
@@ -135,12 +136,11 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
         PreviewData.BiomeData[] rawBiomeMap = dataProvider.previewData().biomeId2BiomeData();
         structureRenderInfoMap = dataProvider.renderStructureMap();
         structureItems = dataProvider.structureItems();
-        structureIcons = Arrays.stream(dataProvider.structureIcons()).map(x -> new IconData(x, new DynamicTexture(() -> "world_preview:icon", x))).toArray(IconData[]::new);
+        structureIcons = dataProvider.structureIcons();
         playerIcon = new IconData(dataProvider.playerIcon(), new DynamicTexture(() -> "world_preview:player_icon", dataProvider.playerIcon()));
         spawnIcon = new IconData(dataProvider.spawnIcon(), new DynamicTexture(() -> "world_preview:spawn_icon", dataProvider.spawnIcon()));
         playerIcon.texture.upload();
         spawnIcon.texture.upload();
-        Arrays.stream(structureIcons).map(IconData::texture).forEach(DynamicTexture::upload);
         try {
             heightColorMap = dataProvider.heightColorMap();
             noiseColorMap = dataProvider.noiseColorMap();
@@ -160,9 +160,6 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
     }
 
     private void closeIconTextures() {
-        if (structureIcons != null) {
-            Arrays.stream(structureIcons).forEach(IconData::close);
-        }
         if (playerIcon != null) {
             playerIcon.texture.close();
         }
@@ -185,9 +182,10 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
         closeDisplayTextures();
     }
     
-    public void setPosition(double x, double z) {
-        this.totalDragX = x;
-        this.totalDragZ = z;
+    public void centerHorizontally(double x, double z) {
+        renderSettings.setCenter(BlockPos.containing(x, renderSettings.center().getY(), z));
+        this.totalDragX = 0;
+        this.totalDragZ = 0;
     }
 
     public BlockPos center() {
@@ -213,12 +211,9 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
         final double guiScale = minecraft.getWindow().getGuiScale();
 
         final Instant renderStart = Instant.now();
-        queueGeneration();
         synchronized (dataProvider) {
             if (dataProvider.setupFailed()) {
-                fillRectABGR(previewImg, 0, 0, texWidth, texHeight, 0xFF000000);
-                previewTexture.upload();
-                WorldPreviewClient.renderTexture(graphics, previewTexture, xMin, yMin, xMax, yMax);
+                graphics.fill(xMin, yMin, xMax, yMax, 0xFF000000);
 
                 final List<MutableComponent> lines = MSG_ERROR_SETUP_FAILED.getString().lines().map(Component::literal).toList();
 
@@ -231,14 +226,13 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
                     graphics.centeredText(minecraft.font, line, centerX, centerY + offsetY, 0xFFFFFFFF);
                 }
             } else if (dataProvider.isUpdating()) {
-                fillRectABGR(previewImg, 0, 0, texWidth, texHeight, 0xFF000000);
-                previewTexture.upload();
-                WorldPreviewClient.renderTexture(graphics, previewTexture, xMin, yMin, xMax, yMax);
+                graphics.fill(xMin, yMin, xMax, yMax, 0xFF000000);
 
                 final int centerX = getX() + (width / 2);
                 final int centerY = getY() + (height / 2);
                 graphics.centeredText(minecraft.font, MSG_PREVIEW_SETUP_LOADING, centerX, centerY, 0xFFFFFFFF);
-            } else {
+            } else if (workManager.isSetup()) {
+                queueGeneration();
                 Arrays.fill(workingVisibleBiomes, (short) 0);
                 Arrays.fill(workingVisibleStructures, (short) 0);
                 Arrays.stream(hoverHelperGrid).forEach(cell -> cell.entries.clear());
@@ -298,7 +292,8 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
         long sum = frametimes.stream().reduce(0L, Long::sum);
 
         if (config.showFrameTime) {
-            graphics.text(minecraft.font, sum / frametimes.size() + " ms", 5, 5, 0xFFFFFFFF);
+            graphics.text(minecraft.font, Component.translatable("world_preview.preview-display.frametime",
+                    sum / frametimes.size()), 5, 5, 0xFFFFFFFF);
         }
     }
 
@@ -328,7 +323,7 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
         final int zMin = center.getZ() - (texHeight * scaleBlockPos / 2) - 1;
         final int zMax = center.getZ() + (texHeight * scaleBlockPos / 2) + 1;
         final int y = center.getY();
-        workManager.queueRange(new BlockPos(xMin, y, zMin), new BlockPos(xMax, y, zMax));
+        workManager.queueRange(new BlockPos(xMin, y, zMin), new BlockPos(xMax, y, zMax), renderSettings.mode);
     }
 
     private record RenderHelper(
@@ -505,22 +500,16 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
             for (PreviewSection.PreviewStruct structure : r.structureSection.structures()) {
                 short id = structure.structureId();
                 TextureCoordinate texCenter = blockToTexture(structure.center());
-                IconData iconData = structureIcons[id];
-                NativeImage icon = iconData.img;
-                DynamicTexture iconTexture = iconData.texture;
+                DynamicTexture iconTexture = structureIcons[id];
                 ItemStack item = structureItems[id];
-                if (icon == null && item == null) {
-                    continue;
-                }
-                if (icon == null) {
-                    icon = dummyIcon;
-                }
 
                 // Check if visible
-                final int xMin = -(icon.getWidth() / 2);
-                final int xMax = (icon.getWidth() / 2) + 1 + texWidth;
-                final int zMin = -(icon.getHeight() / 2);
-                final int zMax = (icon.getHeight() / 2) + 1 + texHeight;
+                final int iconSize = 16;
+                final int renderedIconSize = iconSize * 3;
+                final int xMin = -(renderedIconSize / 2);
+                final int xMax = (renderedIconSize / 2) + 1 + texWidth;
+                final int zMin = -(renderedIconSize / 2);
+                final int zMax = (renderedIconSize / 2) + 1 + texHeight;
                 if (texCenter.x < xMin || texCenter.z < zMin || texCenter.x > xMax || texCenter.z > zMax) {
                     continue;
                 }
@@ -533,13 +522,11 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
                 }
 
                 // Render icon / item
-                final int texStartX = texCenter.x - (icon.getWidth() * 3 / 2);
-                final int texStartZ = texCenter.z - (icon.getHeight() * 3 / 2);
+                final int texStartX = texCenter.x - renderedIconSize / 2;
+                final int texStartZ = texCenter.z - renderedIconSize / 2;
 
                 final int rXMin = (int) (texStartX + getX() * guiScale);
                 final int rZMin = (int) (texStartZ + getY() * guiScale);
-                final int rXMax = rXMin + icon.getWidth();
-                final int rZMax = rZMin + icon.getHeight();
 
                 graphics.pose().pushMatrix();
                 graphics.pose().translate(rXMin, rZMin);
@@ -548,14 +535,14 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
                     graphics.fill(-1, -1, 17, 17, 0x88000000);
                     graphics.item(item, 0, 0);
                 } else if (iconTexture != null) {
-                    WorldPreviewClient.renderTexture(graphics, iconTexture, 0, 0, 16, 16);
+                    WorldPreviewClient.renderTexture(graphics, iconTexture, 0, 0, iconSize, iconSize);
                 }
                 graphics.pose().popMatrix();
 
                 putHoverStructEntry(
                     texCenter,
                     new StructHoverHelperEntry(
-                        new BoundingBox(texStartX, 0, texStartZ, texStartX + 48, 0, texStartZ + 48),
+                        new BoundingBox(texStartX, 0, texStartZ, texStartX + renderedIconSize, 0, texStartZ + renderedIconSize),
                         structure
                     )
                 );
@@ -760,24 +747,25 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
             return;
         }
 
-        String height = hoverInfo.height > Short.MIN_VALUE ? String.format("§b%d§r", hoverInfo.height) : "§7<N/A>§r";
+        String unavailable = Component.translatable("world_preview.preview-display.unavailable").getString();
+        String height = hoverInfo.height > Short.MIN_VALUE ? String.format("§b%d§r", hoverInfo.height) : unavailable;
         String noise = "";
         if (!Double.isNaN(hoverInfo.temperature)) {
-            noise = "\n\n§3T=§b%.2f§r §3H=§b%.2f§r §3C=§b%.2f§r\n§3E=§b%.2f§r §3D=§b%.2f§r §3W=§b%.2f§r\n§3PV=§b%.2f§r".formatted(
-                    hoverInfo.temperature,
-                    hoverInfo.humidity,
-                    hoverInfo.continentalness,
-                    hoverInfo.erosion,
-                    hoverInfo.depth,
-                    hoverInfo.weirdness,
-                    hoverInfo.pv
-            );
+            noise = Component.translatable("world_preview.preview-display.noise",
+                    "%.2f".formatted(hoverInfo.temperature),
+                    "%.2f".formatted(hoverInfo.humidity),
+                    "%.2f".formatted(hoverInfo.continentalness),
+                    "%.2f".formatted(hoverInfo.erosion),
+                    "%.2f".formatted(hoverInfo.depth),
+                    "%.2f".formatted(hoverInfo.weirdness),
+                    "%.2f".formatted(hoverInfo.pv)).getString();
         }
+        String biomeName = hoverInfo.entry == null ? unavailable : nameFormatter(hoverInfo.entry.name());
 
         if (config.showControls) {
             setTooltipNow(graphics, mouseX, mouseY, Tooltip.create(Component.translatable(
                     "world_preview.preview-display.tooltip.controls",
-                    nameFormatter(hoverInfo.entry == null ? "<N/A>" : hoverInfo.entry.name()),
+                    biomeName,
                     blockPosTemplate.formatted(hoverInfo.blockX, hoverInfo.blockY, hoverInfo.blockZ),
                     height,
                     noise
@@ -785,7 +773,7 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
         } else {
             setTooltipNow(graphics, mouseX, mouseY, Tooltip.create(Component.translatable(
                     "world_preview.preview-display.tooltip",
-                    nameFormatter(hoverInfo.entry == null ? "<N/A>" : hoverInfo.entry.name()),
+                    biomeName,
                     blockPosTemplate.formatted(hoverInfo.blockX, hoverInfo.blockY, hoverInfo.blockZ),
                     height,
                     noise
@@ -800,8 +788,8 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
 
     @Override
     public void onClick(MouseButtonEvent event, boolean doubleClick) {
-        if (minecraft.screen != null) {
-            minecraft.screen.setFocused(this);
+        if (minecraft.gui.screen() != null) {
+            minecraft.gui.screen().setFocused(this);
         }
 
         /**
@@ -852,14 +840,13 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double deltaX, double deltaY) {
+        if (!isMouseOver(mouseX, mouseY) || deltaY == 0) {
+            return false;
+        }
         synchronized (dataProvider) {
-            if (dataProvider.isUpdating()) {
-                return true;
-            }
-            if ((deltaX + deltaY) > 0.0) {
-                renderSettings.decrementY();
-            } else if ((deltaX + deltaY) < 0.0) {
-                renderSettings.incrementY();
+            if (!dataProvider.isUpdating() && workManager.isSetup()) {
+                int layers = Math.clamp(Math.round(Math.abs(deltaY)), 1, 16);
+                renderSettings.moveY(deltaY > 0 ? -layers : layers);
             }
             return true;
         }
@@ -868,7 +855,7 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         // Copy TP command to clipboard on right click
-        if (this.isMouseOver(event.x(), event.y()) && event.button() == 1) {
+        if (this.isMouseOver(event.x(), event.y()) && event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
             this.playDownSound(minecraft.getSoundManager());
 
             final HoverInfo hoverInfo = hoveredBiome(event.x(), event.y());

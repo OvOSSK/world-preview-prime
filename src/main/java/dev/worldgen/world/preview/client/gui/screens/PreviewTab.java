@@ -1,3 +1,4 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.client.gui.screens;
 
 import dev.worldgen.world.preview.WorldPreview;
@@ -5,9 +6,10 @@ import dev.worldgen.world.preview.backend.compat.LithostitchedCompat;
 import dev.worldgen.world.preview.backend.storage.PreviewStorage;
 import dev.worldgen.world.preview.client.gui.PreviewContainerDataProvider;
 import dev.worldgen.world.preview.mixin.client.CreateWorldScreenAccessor;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.tabs.Tab;
+import net.minecraft.client.gui.layouts.FrameLayout;
+import net.minecraft.client.gui.layouts.Layout;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationContext;
@@ -38,27 +40,25 @@ import java.nio.file.Path;
 import java.util.NoSuchElementException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
-import static dev.worldgen.world.preview.client.WorldPreviewComponents.LOADING_PREVIEW;
-import static dev.worldgen.world.preview.client.WorldPreviewComponents.SAVING_PREVIEW;
 import static dev.worldgen.world.preview.client.WorldPreviewComponents.TITLE;
 
 public class PreviewTab implements Tab, AutoCloseable, PreviewContainerDataProvider {
     private final CreateWorldScreen createWorldScreen;
     private final WorldCreationUiState uiState;
     private final PreviewContainer previewContainer;
-    private final Minecraft minecraft;
+    private final FrameLayout layout = new FrameLayout();
 
-    private final Executor loadingExecutor = Executors.newFixedThreadPool(2);
+    private final ExecutorService loadingExecutor = Executors.newFixedThreadPool(2, WorldPreview.PREVIEW_THREADS);
 
-    public PreviewTab(CreateWorldScreen screen, Minecraft _minecraft) {
+    public PreviewTab(CreateWorldScreen screen) {
         createWorldScreen = screen;
         uiState = screen.getUiState();
-        minecraft = _minecraft;
         previewContainer = new PreviewContainer(screen, this);
+        previewContainer.widgets().forEach(layout::addChild);
     }
 
     @Override
@@ -77,6 +77,11 @@ public class PreviewTab implements Tab, AutoCloseable, PreviewContainerDataProvi
     }
 
     @Override
+    public Layout getLayout() {
+        return layout;
+    }
+
+    @Override
     public void doLayout(ScreenRectangle screenRectangle) {
         previewContainer.doLayout(screenRectangle);
     }
@@ -84,6 +89,7 @@ public class PreviewTab implements Tab, AutoCloseable, PreviewContainerDataProvi
     @Override
     public void close() {
         previewContainer.close();
+        loadingExecutor.shutdownNow();
     }
 
 
@@ -108,11 +114,11 @@ public class PreviewTab implements Tab, AutoCloseable, PreviewContainerDataProvi
                     try {
                         // If a WorldPreset is available, use it to generate the dimensions
                         ResourceKey<WorldPreset> worldPresetKey = uiState.getWorldType().preset().unwrapKey().orElseThrow();
-                        WorldPreset worldPreset = dataLoadContext.datapackWorldgen().lookupOrThrow(Registries.WORLD_PRESET).getOrThrow(worldPresetKey).value();
+                        WorldPreset worldPreset = dataLoadContext.datapackWorldRegistries().lookupOrThrow(Registries.WORLD_PRESET).getOrThrow(worldPresetKey).value();
                         worldDimensions = worldPreset.createWorldDimensions();
                     } catch(NullPointerException | NoSuchElementException | IllegalStateException ex) {
                         // Otherwise, create the dimensions using the world data (necessary if re-creating a world)
-                        worldDimensions = WorldPresets.createNormalWorldDimensions(dataLoadContext.datapackWorldgen());
+                        worldDimensions = WorldPresets.createNormalWorldDimensions(dataLoadContext.datapackWorldRegistries());
                     }
                     WorldGenSettings worldGenSettings = new WorldGenSettings(wcContext.options(), worldDimensions);
                     return new WorldLoader.DataLoadOutput<>(
@@ -147,30 +153,21 @@ public class PreviewTab implements Tab, AutoCloseable, PreviewContainerDataProvi
         return previewDir;
     }
 
-    private String filename(long seed) {
-        return String.format("%s-%s.zip", seed, cacheFileCompatPart());
-    }
-
     @Override
-    public void storePreviewStorage(long seed, PreviewStorage storage) {
+    public void storePreviewStorage(long seed, PreviewStorage storage, String cacheKey) {
         if (!WorldPreview.cfg().cacheInNew) {
             return;
         }
-        minecraft.setScreen(new PreviewCacheLoadingScreen(SAVING_PREVIEW));
-        writeCacheFile(previewContainer.workManager().previewStorage(), cacheDir().resolve(filename(seed)));
-        minecraft.setScreen(createWorldScreen);
+        writeCacheFile(storage, cacheDir().resolve(seed + "-" + cacheKey + ".zip"));
     }
 
     @Override
-    public PreviewStorage loadPreviewStorage(long seed, int yMin, int yMax) {
+    public PreviewStorage loadPreviewStorage(long seed, int yMin, int yMax, String cacheKey) {
         if (!WorldPreview.cfg().cacheInNew) {
             return new PreviewStorage(yMin, yMax);
         }
 
-        minecraft.setScreen(new PreviewCacheLoadingScreen(LOADING_PREVIEW));
-        final PreviewStorage res = readCacheFile(yMin, yMax, cacheDir().resolve(filename(seed)));
-        minecraft.setScreen(createWorldScreen);
-        return res;
+        return readCacheFile(yMin, yMax, cacheDir().resolve(seed + "-" + cacheKey + ".zip"));
     }
 
     public PreviewContainer mainScreenWidget() {

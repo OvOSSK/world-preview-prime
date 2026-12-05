@@ -1,7 +1,9 @@
 {
+  "_port_notice": "Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.",
   "replace": false,
   "values": [
     "#minecraft:village",
+    "#minecraft:abandoned_camp",
     "minecraft:swamp_hut",
     "minecraft:ancient_city",
     "minecraft:jungle_pyramid",

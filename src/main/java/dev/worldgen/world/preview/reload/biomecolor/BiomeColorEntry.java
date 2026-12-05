@@ -1,3 +1,4 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.reload.biomecolor;
 
 import com.mojang.serialization.Codec;
@@ -11,11 +12,11 @@ import java.util.Optional;
 public class BiomeColorEntry {
 	public static final Codec<Integer> COLOR_CODEC = Codec.withAlternative(
 		ExtraCodecs.STRING_RGB_COLOR,
-		RecordCodecBuilder.create(i -> i.group(
+		Codec.withAlternative(RecordCodecBuilder.create(i -> i.group(
 			Codec.INT.fieldOf("r").forGetter(ARGB::red),
 			Codec.INT.fieldOf("g").forGetter(ARGB::green),
 			Codec.INT.fieldOf("b").forGetter(ARGB::blue)
-		).apply(i, ARGB::color))
+		).apply(i, ARGB::color)), Codec.intRange(0, 0xFFFFFF))
 	);
 	
 	public DataSource dataSource;

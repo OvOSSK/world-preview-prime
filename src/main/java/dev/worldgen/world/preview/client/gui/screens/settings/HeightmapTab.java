@@ -1,5 +1,8 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.client.gui.screens.settings;
 
+import net.minecraft.client.gui.layouts.FrameLayout;
+import net.minecraft.client.gui.layouts.Layout;
 import dev.worldgen.world.preview.WorldPreview;
 import dev.worldgen.world.preview.WorldPreviewConfig;
 import dev.worldgen.world.preview.backend.color.ColorMap;
@@ -44,7 +47,7 @@ import static dev.worldgen.world.preview.client.WorldPreviewComponents.SETTINGS_
 import static dev.worldgen.world.preview.client.gui.screens.PreviewContainer.LINE_HEIGHT;
 import static dev.worldgen.world.preview.client.gui.screens.PreviewContainer.LINE_VSPACE;
 
-public class HeightmapTab implements Tab {
+public class HeightmapTab implements Tab, AutoCloseable {
 
     private final WorldPreviewConfig cfg;
 
@@ -64,6 +67,7 @@ public class HeightmapTab implements Tab {
     private final ColormapList colormapList;
 
     private final List<AbstractWidget> toRender = new ArrayList<>();
+    private final FrameLayout layout = new FrameLayout();
 
     public HeightmapTab(Minecraft minecraft, PreviewData previewData) {
         cfg = WorldPreview.cfg();
@@ -127,6 +131,7 @@ public class HeightmapTab implements Tab {
         colormapList.replaceEntries(colormaps.values().stream().sorted(Comparator.comparing(x -> x.name)).toList());
         colormapList.setSelected(colormaps.get(cfg.colorMap));
         toRender.add(colormapList);
+        toRender.forEach(layout::addChild);
     }
 
     private static boolean isInteger(String s) {
@@ -154,6 +159,16 @@ public class HeightmapTab implements Tab {
     @Override
     public void visitChildren(Consumer<AbstractWidget> consumer) {
         toRender.forEach(consumer);
+    }
+
+    @Override
+    public Layout getLayout() {
+        return layout;
+    }
+
+    @Override
+    public void close() {
+        colormapList.children().forEach(ColormapList.ColormapEntry::closeTexture);
     }
 
     @Override
@@ -244,7 +259,8 @@ public class HeightmapTab implements Tab {
                 this.maxY = maxY;
                 this.onClick = onClick;
 
-                this.displayString = String.format("%s: §3y=§b%d§r§3-§b%d§r", this.name, this.minY, this.maxY);
+                this.displayString = Component.translatable("world_preview.settings.heightmap.preset_range",
+                        Component.translatableWithFallback(this.name, this.name), this.minY, this.maxY).getString();
             }
 
             @Override
@@ -287,20 +303,32 @@ public class HeightmapTab implements Tab {
             public final ColorMap colorMap;
             private final Consumer<ColormapEntry> onClick;
 
-            private final DynamicTexture colormapTexture;
+            private DynamicTexture colormapTexture;
 
             public ColormapEntry(ColorMap colorMap, Consumer<ColormapEntry> onClick) {
-                this.name = colorMap.name();
+                this.name = Component.translatableWithFallback(
+                        colorMap.key().toLanguageKey("world_preview.colormap"), colorMap.name()).getString();
                 this.colorMap = colorMap;
                 this.onClick = onClick;
+            }
 
-                this.colormapTexture = new DynamicTexture("world_preview:colormap", 1024, 1, true);
-                NativeImage pixels = this.colormapTexture.getPixels();
-                for (int i = 0; i < 1024; ++i) {
-                    // getARGB actually returns ABGR-packed bytes, so write them raw.
-                    pixels.setPixelABGR(i, 0, colorMap.getARGB((float)i / 1024f));
+            private DynamicTexture texture() {
+                if (colormapTexture == null) {
+                    colormapTexture = new DynamicTexture("world_preview:colormap", 256, 1, true);
+                    NativeImage pixels = colormapTexture.getPixels();
+                    for (int x = 0; x < 256; x++) {
+                        pixels.setPixelABGR(x, 0, colorMap.getARGB(x / 255f));
+                    }
+                    colormapTexture.upload();
                 }
-                this.colormapTexture.upload();
+                return colormapTexture;
+            }
+
+            private void closeTexture() {
+                if (colormapTexture != null) {
+                    colormapTexture.close();
+                    colormapTexture = null;
+                }
             }
 
             @Override
@@ -328,7 +356,7 @@ public class HeightmapTab implements Tab {
                 final int xMax = left + width - 5;
                 final int yMax = top + height - 3;
 
-                WorldPreviewClient.renderTexture(graphics, colormapTexture, xMin, yMin, xMax, yMax);
+                WorldPreviewClient.renderTexture(graphics, texture(), xMin, yMin, xMax, yMax);
 
                 final int colorBorder = 0xFF999999;
 

@@ -1,11 +1,10 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.mixin;
 
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
-import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.placement.ConcentricRingsStructurePlacement;
 import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement;
@@ -35,7 +34,7 @@ public abstract class ChunkGeneratorStructureStateMixin {
     private Map<ConcentricRingsStructurePlacement, CompletableFuture<List<ChunkPos>>> ringPositions;
 
     @Inject(method = "<init>", at = @At("TAIL"))
-    private void threadSafeFixup(RandomState randomState, BiomeSource biomeSource, long l, long m, List list, CallbackInfo ci) {
+    private void threadSafeFixup(CallbackInfo ci) {
         placementsForStructure = Object2ObjectMaps.synchronize((Object2ObjectMap<Structure, List<StructurePlacement>>) placementsForStructure);
         ringPositions = Object2ObjectMaps.synchronize((Object2ObjectMap<ConcentricRingsStructurePlacement, CompletableFuture<List<ChunkPos>>>) ringPositions);
     }

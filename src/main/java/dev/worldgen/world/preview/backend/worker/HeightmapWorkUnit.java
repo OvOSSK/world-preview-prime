@@ -1,23 +1,23 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.backend.worker;
 
 import dev.worldgen.world.preview.WorldPreviewConfig;
 import dev.worldgen.world.preview.backend.color.PreviewData;
 import dev.worldgen.world.preview.backend.sampler.ChunkSampler;
 import dev.worldgen.world.preview.backend.storage.PreviewStorage;
-import dev.worldgen.world.preview.mixin.NoiseChunkAccessor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.QuartPos;
-import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.NoiseChunk;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.NoiseSettings;
+import net.minecraft.world.level.levelgen.densityfunction.DensitySampler;
+import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
+import net.minecraft.world.level.levelgen.densityfunction.ScopedDensityBuffer;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Predicate;
 
 public class HeightmapWorkUnit extends WorkUnit {
     private final ChunkSampler sampler;
@@ -29,102 +29,53 @@ public class HeightmapWorkUnit extends WorkUnit {
         this.numChunks = numChunks;
     }
 
-    private record XZPair(int x, double dX, int z, double dZ) {
-        // record
-    }
-
     @Override
     protected List<WorkResult> doWork() {
-        final WorkResult res = new WorkResult(this, QuartPos.fromBlock(0), primarySection, new ArrayList<>(numChunks * numChunks * 4 * 4), List.of());
-        final NoiseGeneratorSettings noiseGeneratorSettings = sampleUtils.noiseGeneratorSettings();
-        final WorldPreviewConfig config = workManager.config();
-
-        if (noiseGeneratorSettings == null) {
-            return List.of(res);
+        final WorkResult result = new WorkResult(this, QuartPos.fromBlock(0), primarySection,
+                new ArrayList<>(numChunks * numChunks * 16), List.of());
+        final NoiseGeneratorSettings generator = sampleUtils.noiseGeneratorSettings();
+        if (generator == null || !Heightmap.Types.OCEAN_FLOOR_WG.isOpaque().test(generator.defaultBlock())) {
+            return List.of(result);
         }
 
-        final NoiseSettings noiseSettings = noiseGeneratorSettings.noiseSettings();
-        final NoiseChunk noiseChunk = sampleUtils.getNoiseChunk(chunkPos, numChunks, false);
-        final BlockPos.MutableBlockPos mutableBlockPos = new BlockPos.MutableBlockPos();
-
-        final int cellWidth = noiseSettings.getCellWidth();
-        final int cellHeight = noiseSettings.getCellHeight();
-
-        // Clamp the visual range to the dimension's actual noise range, otherwise a range set for a
-        // taller dimension overflows this dimension's noise cells (selectCellYZ out of bounds).
-        final int noiseMinY = noiseSettings.minY();
-        final int noiseMaxY = noiseMinY + noiseSettings.height();
-        final int minY = config.onlySampleInVisualRange ? Math.max(noiseMinY, config.heightmapMinY) : noiseMinY;
+        final NoiseSettings noise = generator.noiseSettings();
+        final WorldPreviewConfig config = workManager.config();
+        final int noiseMaxY = noise.minY() + noise.height() - 1;
+        final int minY = config.onlySampleInVisualRange ? Math.max(noise.minY(), config.heightmapMinY) : noise.minY();
         final int maxY = config.onlySampleInVisualRange ? Math.min(noiseMaxY, config.heightmapMaxY) : noiseMaxY;
-        final int cellMinY = Mth.floorDiv(minY, noiseSettings.getCellHeight());
-        final int cellCountY = Mth.floorDiv(maxY - minY, noiseSettings.getCellHeight());
-        final int cellOffsetY = config.onlySampleInVisualRange ? cellMinY -  Mth.floorDiv(noiseSettings.minY(), noiseSettings.getCellHeight()): 0;
+        if (maxY < minY || isCanceled()) {
+            return List.of(result);
+        }
 
-        final int minBlockX = chunkPos.getMinBlockX();
-        final int minBlockZ = chunkPos.getMinBlockZ();
-        final int cellCountXZ = (16 * numChunks) / cellWidth;
-        final int cellStrideXZ = Math.max(1, sampler.blockStride() / cellWidth);
-        final int todoArraySize = Math.max(1, cellWidth / sampler.blockStride()) * Math.max(1, cellWidth / sampler.blockStride());
+        final int stride = sampler.blockStride();
+        final int blockSpan = numChunks * 16;
+        final int columns = Math.ceilDiv(blockSpan, stride);
+        final int stripWidth = Math.ceilDiv(16, stride);
+        final BlockPos.MutableBlockPos position = new BlockPos.MutableBlockPos();
 
-        final Predicate<BlockState> predicate = Heightmap.Types.OCEAN_FLOOR_WG.isOpaque();
-
-        noiseChunk.initializeForFirstCellX();
-
-        try {
-            // Iterate over cell X Z Y
-            for(int cellX = 0; cellX < cellCountXZ && !isCanceled(); cellX += cellStrideXZ) {
-                noiseChunk.advanceCellX(cellX);
-
-                for(int cellZ = 0; cellZ < cellCountXZ && !isCanceled(); cellZ += cellStrideXZ) {
-
-                    List<XZPair> positions = new ArrayList<>(todoArraySize);
-                    for (int xInCell = 0; xInCell < cellWidth; xInCell += sampler.blockStride()) {
-                        for (int zInCell = 0; zInCell < cellWidth; zInCell += sampler.blockStride()) {
-                            int x = minBlockX + cellX * cellWidth + xInCell;
-                            int z = minBlockZ + cellZ * cellWidth + zInCell;
-                            positions.add(new XZPair(
-                                    x, (double) xInCell / (double) cellWidth,
-                                    z, (double) zInCell / (double) cellWidth
-                            ));
-                        }
-                    }
-
-                    for(int cellY = cellCountY - 1; cellY >= 0 && !positions.isEmpty() && !isCanceled(); --cellY) {
-                        noiseChunk.selectCellYZ(cellY + cellOffsetY, cellZ);
-
-                        // Iterate over block in cell Y X Z
-                        for (int yInCell = cellHeight - 1; yInCell >= 0 && !positions.isEmpty(); --yInCell) {
-                            final int y = (cellMinY + cellY) * cellHeight + yInCell;
-                            noiseChunk.updateForY(y, (double) yInCell / (double) cellHeight);
-
-                            for (int idx = 0; idx < positions.size(); ++idx) {
-                                XZPair curr = positions.get(idx);
-                                noiseChunk.updateForX(curr.x, curr.dX);
-                                noiseChunk.updateForZ(curr.z, curr.dZ);
-
-                                BlockState blockState = ((NoiseChunkAccessor) noiseChunk).invokeGetInterpolatedState();
-                                if (blockState == null) {
-                                    blockState = noiseGeneratorSettings.defaultBlock();
-                                }
-
-                                if (predicate.test(blockState)) {
-                                    mutableBlockPos.set(curr.x, 0, curr.z);
-                                    sampler.expandRaw(mutableBlockPos, (short) (y + 1), res);
-                                    positions.remove(idx--);
+        try (NoiseChunk chunk = sampleUtils.getNoiseChunk(chunkPos, numChunks)) {
+            final DensitySampler.Bound terrain = chunk.cachingSamplers().get(generator.noiseRouter().finalDensity());
+            for (int offset = 0; offset < columns && !isCanceled(); offset += stripWidth) {
+                final DensityVolume volume = new DensityVolume(
+                        Math.min(stripWidth, columns - offset), maxY - minY + 1, columns,
+                        chunkPos.getMinBlockX() + offset * stride, minY, chunkPos.getMinBlockZ(),
+                        stride, 1, stride);
+                try (ScopedDensityBuffer density = terrain.sampleVolume(volume)) {
+                    for (int x = 0; x < volume.sizeX() && !isCanceled(); ++x) {
+                        for (int z = 0; z < columns && !isCanceled(); ++z) {
+                            for (int y = volume.sizeY() - 1; y >= 0; --y) {
+                                if (density.get(volume.indexUnchecked(x, y, z)) > 0) {
+                                    position.set(volume.blockX(x), 0, volume.blockZ(z));
+                                    sampler.expandRaw(position, (short) (volume.blockY(y) + 1), result);
+                                    break;
                                 }
                             }
                         }
                     }
                 }
-
-                // Whatever this does, but it is required...
-                noiseChunk.swapSlices();
             }
-        } finally {
-            noiseChunk.stopInterpolation();
         }
-
-        return List.of(res);
+        return List.of(result);
     }
 
     @Override

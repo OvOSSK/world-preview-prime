@@ -1,5 +1,9 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.client.gui.screens.settings;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.gui.layouts.FrameLayout;
+import net.minecraft.client.gui.layouts.Layout;
 import dev.worldgen.world.preview.RenderSettings;
 import dev.worldgen.world.preview.WorldPreview;
 import dev.worldgen.world.preview.client.gui.widgets.WGLabel;
@@ -30,6 +34,7 @@ public class DimensionsTab implements Tab {
 
     private final WGLabel headLabel;
     private final DimensionList dimensionList;
+    private final FrameLayout layout = new FrameLayout();
 
     public DimensionsTab(Minecraft minecraft, List<Identifier> levelStemKeys) {
         this.minecraft = minecraft;
@@ -39,6 +44,8 @@ public class DimensionsTab implements Tab {
         dimensionList = new DimensionList(minecraft, 256, 100, 0, 0);
         dimensionList.replaceEntries(levelStemKeys.stream().map(dimensionList::entryFactory).toList());
         dimensionList.select(renderSettings.dimension);
+        layout.addChild(headLabel);
+        layout.addChild(dimensionList);
     }
 
     @Override
@@ -55,6 +62,11 @@ public class DimensionsTab implements Tab {
     public void visitChildren(Consumer<AbstractWidget> consumer) {
         consumer.accept(headLabel);
         consumer.accept(dimensionList);
+    }
+
+    @Override
+    public Layout getLayout() {
+        return layout;
     }
 
     @Override
@@ -97,7 +109,8 @@ public class DimensionsTab implements Tab {
 
             public DimensionEntry(Identifier dimensionKey) {
                 this.dimensionKey = dimensionKey;
-                this.component = Component.literal(dimensionKey.toString());
+                this.component = Component.translatableWithFallback(
+                        dimensionKey.toLanguageKey("world_preview.dimension"), dimensionKey.toString());
             }
 
             @Override
@@ -118,7 +131,7 @@ public class DimensionsTab implements Tab {
 
             @Override
             public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-                if (event.button() != 0) {
+                if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) {
                     return false;
                 }
 

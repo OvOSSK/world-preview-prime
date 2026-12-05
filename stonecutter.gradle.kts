@@ -1,8 +1,9 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 plugins {
     id("dev.kikugie.stonecutter")
 }
 
-stonecutter active "26.1-fabric"
+stonecutter active "26.3-fabric"
 
 // See https://stonecutter.kikugie.dev/wiki/config/params
 stonecutter parameters {

@@ -72,5 +72,11 @@
   },
   "minecraft:mangrove_swamp": "#2ccc8e",
   "minecraft:cherry_grove": "#ff91c8",
-  "minecraft:pale_garden": "#726c68"
+  "minecraft:pale_garden": "#726c68",
+  "minecraft:dappled_forest": "#ca813d",
+  "minecraft:sulfur_caves": {
+    "_port_notice": "Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.",
+    "color": "#c7b64a",
+    "cave": true
+  }
 }

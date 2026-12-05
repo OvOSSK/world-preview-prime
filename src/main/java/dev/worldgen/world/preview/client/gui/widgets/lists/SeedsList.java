@@ -1,5 +1,7 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.client.gui.widgets.lists;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.worldgen.world.preview.client.gui.screens.PreviewContainer;
 import dev.worldgen.world.preview.client.gui.widgets.OldStyleImageButton;
 import net.minecraft.client.Minecraft;
@@ -71,7 +73,7 @@ public class SeedsList extends BaseObjectSelectionList<SeedsList.SeedEntry> {
             if (deleteButton.isHovered()) {
                 deleteButton.mouseClicked(event, doubleClick);
             }
-            if (event.button() == 0 && event.x() < seedsList.getRowRight() - 22) {
+            if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && event.x() < seedsList.getRowRight() - 22) {
                 seedsList.setSelected(this);
                 seedsList.previewContainer.setSeed(seed);
                 minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));

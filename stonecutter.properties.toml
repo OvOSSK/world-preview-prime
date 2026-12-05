@@ -1,11 +1,12 @@
+# Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 # See https://stonecutter.kikugie.dev/wiki/config/properties#centralized-properties
 mod.id = "world_preview"
-mod.name = "World Preview Prime"
+mod.name = "World Preview Prime (26.3 Fabric Port)"
 mod.group = "dev.worldgen"
-mod.version = "2.0.0"
+mod.version = "2.0.1"
 
-deps.fabric_loader = "0.19.3"
-loomx.loom_version = "1.17-SNAPSHOT"
+deps.fabric_loader = "0.20.1"
+loomx.loom_version = "1.17.21"
 
 ["21.1"]
 mod.mc_releases = ["1.21", "1.21.1"]
@@ -48,3 +49,10 @@ deps.fabric_api = "0.152.2+26.2"
 [neoforge."26.2"]
 mod.mc_compat = "[26.2, 26.3)"
 deps.neo_loader = "26.2.0.6-beta"
+
+["26.3"]
+mod.mc_releases = ["26.3"]
+
+[fabric."26.3"]
+mod.mc_compat = "26.3"
+deps.fabric_api = "0.169.0+26.3"

@@ -1,6 +1,9 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.client.gui.screens;
 
 import dev.worldgen.world.preview.WorldPreview;
+import dev.worldgen.world.preview.WorldPreviewConfig;
+import dev.worldgen.world.preview.RenderSettings;
 import dev.worldgen.world.preview.backend.color.PreviewData;
 import dev.worldgen.world.preview.client.gui.screens.settings.BiomesTab;
 import dev.worldgen.world.preview.client.gui.screens.settings.CacheTab;
@@ -13,7 +16,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.tabs.Tab;
 import net.minecraft.client.gui.components.tabs.TabManager;
-import net.minecraft.client.gui.components.tabs.TabNavigationBar;
+import net.minecraft.client.gui.components.tabs.MenuTabBar;
 import net.minecraft.client.gui.layouts.FrameLayout;
 import net.minecraft.client.gui.layouts.GridLayout;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
@@ -36,9 +39,11 @@ public class SettingsScreen extends Screen {
 
     private final Screen lastScreen;
     private final PreviewContainer previewContainer;
+    private final SamplingSettings initialSampling = SamplingSettings.current();
+    private final Map<Identifier, CustomBiome> initialOverrides;
 
     private TabManager tabManager;
-    private TabNavigationBar tabNavigationBar;
+    private MenuTabBar tabNavigationBar;
     private GridLayout bottomButtons;
     private List<Tab> tabs = List.of();
 
@@ -46,6 +51,7 @@ public class SettingsScreen extends Screen {
         super(SETTINGS_TITLE);
         this.lastScreen = lastScreen;
         this.previewContainer = previewContainer;
+        this.initialOverrides = biomeOverrides();
 
         this.tabManager = new TabManager(this::addRenderableWidget, this::removeWidget);
     }
@@ -60,7 +66,7 @@ public class SettingsScreen extends Screen {
                 new DimensionsTab(minecraft, previewContainer.levelStemKeys()),
                 new BiomesTab(minecraft, previewContainer)
         );
-        tabNavigationBar = TabNavigationBar.builder(tabManager, this.width)
+        tabNavigationBar = MenuTabBar.builder(tabManager, this.width)
                 .addTabs(tabs.toArray(new Tab[0]))
                 .build();
         tabNavigationBar.selectTab(0, false);
@@ -80,8 +86,7 @@ public class SettingsScreen extends Screen {
     @Override
     public void repositionElements() {
         if (tabNavigationBar != null) {
-            tabNavigationBar.updateWidth(this.width);
-            tabNavigationBar.arrangeElements();
+            tabNavigationBar.arrangeElements(this.width);
 
             bottomButtons.arrangeElements();
             FrameLayout.centerInRectangle(this.bottomButtons, 0, this.height - 36, this.width, 36);
@@ -99,23 +104,44 @@ public class SettingsScreen extends Screen {
 
     @Override
     public void onClose() {
-        Map<Identifier, BiomeColorEntry> toWrite = previewContainer.allBiomes()
-                .stream()
-                .filter(x -> x.dataSource() == PreviewData.DataSource.CONFIG)
-                .collect(
-                        Collectors.toMap(
-                                x -> x.entry().key().identifier(),
-                                x -> new BiomeColorEntry(PreviewData.DataSource.CONFIG, x.color(), x.isCave(), x.name())
-                        )
-                );
-        WorldPreview.writeUserColorConfig(toWrite);
+        Map<Identifier, CustomBiome> overrides = biomeOverrides();
+        boolean colorsChanged = !initialOverrides.equals(overrides);
+        if (colorsChanged) {
+            WorldPreview.writeUserColorConfig(overrides.entrySet().stream().collect(Collectors.toMap(
+                    Map.Entry::getKey,
+                    entry -> new BiomeColorEntry(PreviewData.DataSource.CONFIG, entry.getValue().color(),
+                            entry.getValue().cave(), entry.getValue().name()))));
+        }
+        WorldPreview.saveConfig();
+        minecraft.gui.setScreen(lastScreen);
+        if (colorsChanged) {
+            previewContainer.patchColorData();
+        } else if (!initialSampling.equals(SamplingSettings.current())) {
+            previewContainer.refreshSettings();
+        }
+    }
 
-        // Apply transient changes to the entry data
-        previewContainer.patchColorData();
-        previewContainer.resetTabs();
+    private Map<Identifier, CustomBiome> biomeOverrides() {
+        return previewContainer.allBiomes().stream()
+                .filter(entry -> entry.dataSource() == PreviewData.DataSource.CONFIG)
+                .collect(Collectors.toMap(entry -> entry.entry().key().identifier(),
+                        entry -> new CustomBiome(entry.color(), entry.isCave(), entry.name())));
+    }
 
-        // Go back
-        minecraft.setScreen(lastScreen);
+    private record CustomBiome(int color, boolean cave, String name) {}
+
+    private record SamplingSettings(int threads, boolean fullLayers, boolean adjacentLayers, boolean structures,
+                                    boolean heights, boolean intersections, boolean noise, boolean compression,
+                                    int minY, int maxY, boolean visualRange, String colormap, int pixelsPerChunk,
+                                    RenderSettings.SamplerType sampler, Identifier dimension) {
+        private static SamplingSettings current() {
+            WorldPreviewConfig cfg = WorldPreview.cfg();
+            RenderSettings render = WorldPreview.renderSettings();
+            return new SamplingSettings(cfg.numThreads(), cfg.buildFullVertChunk, cfg.backgroundSampleVertChunk,
+                    cfg.sampleStructures, cfg.sampleHeightmap, cfg.sampleIntersections, cfg.storeNoiseSamples,
+                    cfg.enableCompression, cfg.heightmapMinY, cfg.heightmapMaxY, cfg.onlySampleInVisualRange,
+                    cfg.colorMap, render.pixelsPerChunk(), render.samplerType, render.dimension);
+        }
     }
 
     @Override

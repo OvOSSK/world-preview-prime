@@ -1,3 +1,4 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.mixin.client;
 
 import dev.worldgen.world.preview.WorldPreview;
@@ -55,6 +56,6 @@ public abstract class PauseScreenMixin {
     @Unique
     private void onPressWorldPreview(Button btn) {
         Minecraft minecraft = Minecraft.getInstance();
-        minecraft.setScreen(new InGamePreviewScreen());
+        minecraft.gui.setScreen(new InGamePreviewScreen());
     }
 }

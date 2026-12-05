@@ -1,6 +1,8 @@
+# Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 # gradle
 
 .gradle/
+.kotlin/
 build/
 out/
 classes/
@@ -31,6 +33,7 @@ bin/
 # fabric
 
 run/
+/logs/
 
 # java
 

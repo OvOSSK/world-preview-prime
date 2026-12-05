@@ -1,3 +1,4 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.client.gui;
 
 import dev.worldgen.world.preview.backend.color.PreviewData;
@@ -5,6 +6,7 @@ import dev.worldgen.world.preview.client.gui.widgets.lists.BiomesList;
 import dev.worldgen.world.preview.client.gui.widgets.lists.StructuresList;
 import com.mojang.blaze3d.platform.NativeImage;
 import it.unimi.dsi.fastutil.shorts.Short2LongMap;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.NotNull;
@@ -19,7 +21,7 @@ public interface PreviewDisplayDataProvider {
 
     StructuresList.StructureEntry structure4Id(int id);
 
-    NativeImage[] structureIcons();
+    DynamicTexture[] structureIcons();
 
     NativeImage playerIcon();
 

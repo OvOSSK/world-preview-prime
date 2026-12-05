@@ -1,3 +1,4 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.backend.color;
 
 import dev.worldgen.world.preview.WorldPreview;
@@ -11,12 +12,13 @@ import net.minecraft.util.profiling.ProfilerFiller;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static dev.worldgen.world.preview.WorldPreview.LOGGER;
 
 public class StructureMapReloadListener extends BaseMultiJsonResourceReloadListener {
     public StructureMapReloadListener() {
-        super("structure_icons.json");
+        super("structure_icons.json", "structure_preview");
     }
 
     @Override
@@ -61,7 +63,11 @@ public class StructureMapReloadListener extends BaseMultiJsonResourceReloadListe
                     JsonElement itemEl = raw.get("item");
                     JsonElement iconEl = raw.get("icon");
                     JsonElement textureEl = raw.get("texture");
+                    JsonElement showByDefault = raw.get("showByDefault");
                     value.name = nameEl == null ? null : nameEl.getAsString();
+                    if (showByDefault != null) {
+                        value.showByDefault = Optional.of(showByDefault.getAsBoolean());
+                    }
                     if (textureEl == null) {
                         textureEl = iconEl;
                     }

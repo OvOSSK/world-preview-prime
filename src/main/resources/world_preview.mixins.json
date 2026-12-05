@@ -1,11 +1,12 @@
 {
+  "_port_notice": "Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.",
   "package": "dev.worldgen.world.preview.mixin",
   "required": true,
   "minVersion": "0.8",
   "injectors": {
     "defaultRequire": 1
   },
-  "compatibilityLevel": "JAVA_17",
+  "compatibilityLevel": "${java}",
   "client": [
     "client.CheckboxAccessor",
     "client.CreateWorldScreenAccessor",
@@ -13,15 +14,12 @@
     "client.PauseScreenMixin",
     "client.ScreenAccessor",
     "client.TabManagerMixin",
-    "client.TabNavigationBarAccessor",
     "client.WorldTabMixin"
   ],
   "mixins": [
     "ChunkGeneratorStructureStateMixin",
     "MinecraftServerAccessor",
-    "NoiseBasedAquiferMixin",
     "NoiseBasedChunkGeneratorAccessor",
-    "NoiseChunkAccessor",
     "StructureTemplatePaletteAccessor",
     "StructureTemplatePaletteMixin"
   ]

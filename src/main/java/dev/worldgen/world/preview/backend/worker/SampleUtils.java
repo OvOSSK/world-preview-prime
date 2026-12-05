@@ -1,3 +1,4 @@
+// Modified for Minecraft 26.3 Fabric in the OvOSSK fork with AI assistance. See NOTICE.
 package dev.worldgen.world.preview.backend.worker;
 
 import dev.worldgen.world.preview.WorldPreview;
@@ -5,10 +6,8 @@ import dev.worldgen.world.preview.WorldPreviewConfig;
 import dev.worldgen.world.preview.backend.storage.PreviewLevel;
 import dev.worldgen.world.preview.backend.stubs.DummyMinecraftServer;
 import dev.worldgen.world.preview.backend.stubs.DummyServerLevelData;
-import dev.worldgen.world.preview.backend.stubs.EmptyAquifer;
 import dev.worldgen.world.preview.mixin.MinecraftServerAccessor;
 import dev.worldgen.world.preview.mixin.NoiseBasedChunkGeneratorAccessor;
-import dev.worldgen.world.preview.mixin.NoiseChunkAccessor;
 import com.mojang.datafixers.DataFixer;
 import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.Lifecycle;
@@ -31,6 +30,7 @@ import net.minecraft.world.Difficulty;
 import net.minecraft.world.level.*;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeManager;
+import net.minecraft.world.level.biome.BiomeResolver;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSource;
@@ -41,8 +41,9 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.dimension.LevelStem;
 import net.minecraft.world.level.levelgen.*;
-import net.minecraft.world.level.levelgen.WorldDimensions;
 import net.minecraft.world.level.levelgen.blending.Blender;
+import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
+import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureCheck;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
@@ -69,7 +70,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.stream.Stream;
 
@@ -77,9 +78,6 @@ import static dev.worldgen.world.preview.WorldPreview.LOGGER;
 import static net.minecraft.core.registries.Registries.LEVEL_STEM;
 
 public class SampleUtils implements AutoCloseable {
-    // Preview never runs functions; ReloadableServerResourcesMixin drops the function library while set.
-    public static volatile boolean skipFunctionReload = false;
-
     private final Path tempDir;
     private final DataFixer dataFixer;
     private final LevelStorageSource.LevelStorageAccess levelStorageAccess;
@@ -87,6 +85,8 @@ public class SampleUtils implements AutoCloseable {
     private final CloseableResourceManager resourceManager;
     private final BiomeSource biomeSource;
     private final RandomState randomState;
+    private final Climate.Sampler climateSampler;
+    private final BiomeResolver biomeResolver;
     private final ChunkGenerator chunkGenerator;
     private final RegistryAccess registryAccess;
     private final ChunkGeneratorStructureState chunkGeneratorStructureState;
@@ -124,7 +124,7 @@ public class SampleUtils implements AutoCloseable {
         this.chunkGenerator = chunkGenerator;
         this.registryAccess = minecraftServer.registryAccess();
         this.structureRegistry = this.registryAccess.lookupOrThrow(Registries.STRUCTURE);
-        this.structureTemplateManager = minecraftServer.getStructureManager();
+        this.structureTemplateManager = minecraftServer.getStructureTemplateManager();
         this.previewLevel = new PreviewLevel(this.registryAccess, this.levelHeightAccessor);
 
         ResourceKey<LevelStem> levelStemResourceKey = this.registryAccess.lookupOrThrow(LEVEL_STEM)
@@ -132,19 +132,11 @@ public class SampleUtils implements AutoCloseable {
                 .orElseThrow();
         dimension = Registries.levelStemToLevel(levelStemResourceKey);
 
-        if (chunkGenerator instanceof NoiseBasedChunkGenerator noiseBasedChunkGenerator) {
-            randomState = RandomState.create(
-                    noiseBasedChunkGenerator.generatorSettings().value(),
-                    registryAccess.lookupOrThrow(Registries.NOISE),
-                    worldOptions.seed()
-            );
-        } else {
-            randomState = RandomState.create(
-                    NoiseGeneratorSettings.dummy(),
-                    registryAccess.lookupOrThrow(Registries.NOISE),
-                    worldOptions.seed()
-            );
-        }
+        noiseGeneratorSettings = chunkGenerator instanceof NoiseBasedChunkGenerator noise
+                ? noise.generatorSettings().value() : null;
+        randomState = createRandomState(worldOptions.seed());
+        climateSampler = randomState.createClimateSampler(SamplerContext.EMPTY_UNCACHED);
+        biomeResolver = biomeSource.createResolver(climateSampler);
 
         this.structureCheck = new StructureCheck(
                 null,
@@ -166,11 +158,6 @@ public class SampleUtils implements AutoCloseable {
                 worldOptions.seed()
         );
 
-        if (chunkGenerator instanceof NoiseBasedChunkGenerator noiseBasedChunkGenerator) {
-            noiseGeneratorSettings = noiseBasedChunkGenerator.generatorSettings().value();
-        } else {
-            noiseGeneratorSettings = null;
-        }
         serverLevel = null;
     }
 
@@ -248,7 +235,6 @@ public class SampleUtils implements AutoCloseable {
         dimension = Registries.levelStemToLevel(levelStemResourceKey);
 
         // Some mods listen on the <init> of MinecraftServer
-        final Executor executor = Executors.newSingleThreadExecutor();
         final LevelSettings levelSettings = new LevelSettings(
                 "temp",
                 GameType.CREATIVE,
@@ -257,20 +243,18 @@ public class SampleUtils implements AutoCloseable {
                 worldDataConfiguration
         );
         final PrimaryLevelData primaryLevelData = new PrimaryLevelData(levelSettings, PrimaryLevelData.SpecialWorldProperty.NONE, Lifecycle.stable());
-        final WorldGenSettings worldGenSettings = new WorldGenSettings(worldOptions, new WorldDimensions(layeredRegistryAccess.compositeAccess().lookupOrThrow(LEVEL_STEM)));
+        final WorldGenSettings worldGenSettings = WorldGenSettings.of(worldOptions, registryAccess);
         final LevelDataAndDimensions.WorldDataAndGenSettings worldDataAndGenSettings = new LevelDataAndDimensions.WorldDataAndGenSettings(primaryLevelData, worldGenSettings);
-        skipFunctionReload = true;
-        final var future = ReloadableServerResources.loadResources(resourceManager, layeredRegistryAccess, List.of(), worldDataConfiguration.enabledFeatures(), Commands.CommandSelection.DEDICATED, PermissionSet.NO_PERMISSIONS, executor, executor);
         final ReloadableServerResources reloadableServerResources;
-        try {
-            reloadableServerResources = future.get();
+        try (ExecutorService executor = Executors.newSingleThreadExecutor(WorldPreview.PREVIEW_THREADS)) {
+            reloadableServerResources = ReloadableServerResources.loadResources(resourceManager, layeredRegistryAccess,
+                    List.of(), worldDataConfiguration.enabledFeatures(), Commands.CommandSelection.DEDICATED,
+                    PermissionSet.NO_PERMISSIONS, executor, executor).get();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new RuntimeException(e);
         } catch (ExecutionException e) {
             throw new RuntimeException(e);
-        } finally {
-            skipFunctionReload = false;
         }
         WorldStem worldStem = new WorldStem(resourceManager, reloadableServerResources, layeredRegistryAccess, worldDataAndGenSettings);
 
@@ -308,7 +292,7 @@ public class SampleUtils implements AutoCloseable {
         // Now "create" a world, to trigger mixins hooking the ServerLevel constructor
         new ServerLevel(
                 minecraftServer,
-                Executors.newSingleThreadExecutor(),
+                Executors.newSingleThreadExecutor(WorldPreview.PREVIEW_THREADS),
                 levelStorageAccess,
                 new DerivedLevelData(
                         worldStem.worldDataAndGenSettings().data(),
@@ -322,22 +306,11 @@ public class SampleUtils implements AutoCloseable {
                 false  // tickTime
         );
 
-        // Noise / Heightmap stuff -- and random state
-        if (chunkGenerator instanceof NoiseBasedChunkGenerator noiseBasedChunkGenerator) {
-            noiseGeneratorSettings = noiseBasedChunkGenerator.generatorSettings().value();
-            randomState = RandomState.create(
-                    noiseBasedChunkGenerator.generatorSettings().value(),
-                    registryAccess.lookupOrThrow(Registries.NOISE),
-                    worldOptions.seed()
-            );
-        } else {
-            noiseGeneratorSettings = null;
-            randomState = RandomState.create(
-                    NoiseGeneratorSettings.dummy(),
-                    registryAccess.lookupOrThrow(Registries.NOISE),
-                    worldOptions.seed()
-            );
-        }
+        noiseGeneratorSettings = chunkGenerator instanceof NoiseBasedChunkGenerator noise
+                ? noise.generatorSettings().value() : null;
+        randomState = createRandomState(worldOptions.seed());
+        climateSampler = randomState.createClimateSampler(SamplerContext.EMPTY_UNCACHED);
+        biomeResolver = biomeSource.createResolver(climateSampler);
 
         // This needs to happen *after* creating the dummy Minecraft server
         this.structureCheck = new StructureCheck(
@@ -366,7 +339,7 @@ public class SampleUtils implements AutoCloseable {
         // Create fake level to trigger mixins for some mods...
         serverLevel = new ServerLevel(
                 minecraftServer,
-                Executors.newSingleThreadExecutor(),
+                Executors.newSingleThreadExecutor(WorldPreview.PREVIEW_THREADS),
                 levelStorageAccess,
                 new DummyServerLevelData(),
                 dimension,
@@ -395,16 +368,26 @@ public class SampleUtils implements AutoCloseable {
         return cfg.storeNoiseSamples && biomeSource instanceof MultiNoiseBiomeSource;
     }
 
+    private RandomState createRandomState(long seed) {
+        NoiseGeneratorSettings settings = noiseGeneratorSettings;
+        if (settings == null) {
+            settings = registryAccess.lookupOrThrow(Registries.NOISE_SETTINGS)
+                    .getOrThrow(NoiseGeneratorSettings.OVERWORLD).value();
+        }
+        return RandomState.create(registryAccess.lookupOrThrow(Registries.NOISE), seed, settings);
+    }
+
     public BiomeResult doSample(BlockPos pos) {
-        final Climate.Sampler sampler = randomState.sampler();
         if (hasRawNoiseInfo()) {
-            final var singlePointContext = new DensityFunction.SinglePointContext(pos.getX(), pos.getY(), pos.getZ());
-            final double temperature = sampler.temperature().compute(singlePointContext);
-            final double humidity = sampler.humidity().compute(singlePointContext);
-            final double continentalness = sampler.continentalness().compute(singlePointContext);
-            final double erosion = sampler.erosion().compute(singlePointContext);
-            final double depth = sampler.depth().compute(singlePointContext);
-            final double weirdness = sampler.weirdness().compute(singlePointContext);
+            final int x = pos.getX();
+            final int y = pos.getY();
+            final int z = pos.getZ();
+            final float temperature = climateSampler.temperature().sampleValue(x, y, z);
+            final float humidity = climateSampler.humidity().sampleValue(x, y, z);
+            final float continentalness = climateSampler.continentalness().sampleValue(x, y, z);
+            final float erosion = climateSampler.erosion().sampleValue(x, y, z);
+            final float depth = climateSampler.depth().sampleValue(x, y, z);
+            final float weirdness = climateSampler.weirdness().sampleValue(x, y, z);
 
             final short[] noiseData = new short[] {
                     doubleToShort(temperature, 1),
@@ -415,33 +398,21 @@ public class SampleUtils implements AutoCloseable {
                     doubleToShort(weirdness, 0.75),
             };
 
-            final var targetPoint = Climate.target((float) temperature, (float) humidity, (float) continentalness, (float) erosion, (float) depth, (float) weirdness);
+            final var targetPoint = Climate.target(temperature, humidity, continentalness, erosion, depth, weirdness);
             final MultiNoiseBiomeSource noiseBiomeSource = (MultiNoiseBiomeSource) biomeSource;
             final Holder<Biome> biome = noiseBiomeSource.getNoiseBiome(targetPoint);
             return new BiomeResult(biome.unwrapKey().orElseThrow(), noiseData);
         } else {
             return new BiomeResult(
-                    biomeSource.getNoiseBiome(
+                    biomeResolver.getNoiseBiome(
                             QuartPos.fromBlock(pos.getX()),
                             QuartPos.fromBlock(pos.getY()),
-                            QuartPos.fromBlock(pos.getZ()),
-                            randomState.sampler()
+                            QuartPos.fromBlock(pos.getZ())
                     ).unwrapKey().orElseThrow(),
                     null
             );
         }
     }
-
-    /*
-    public ResourceKey<Biome> doSample(BlockPos pos) {
-        return biomeSource.getNoiseBiome(
-                QuartPos.fromBlock(pos.getX()),
-                QuartPos.fromBlock(pos.getY()),
-                QuartPos.fromBlock(pos.getZ()),
-                randomState.sampler()
-        ).unwrapKey().orElseThrow();
-    }
-     */
 
     public List<Pair<Identifier, StructureStart>> doStructures(ChunkPos chunkPos) {
         ProtoChunk protoChunk = (ProtoChunk) previewLevel.getChunk(chunkPos.x(), chunkPos.z(), ChunkStatus.FULL, false);
@@ -454,23 +425,18 @@ public class SampleUtils implements AutoCloseable {
         return res;
     }
 
-    public NoiseChunk getNoiseChunk(ChunkPos startChunk, int numChunks, boolean keepAquifer) {
+    public NoiseChunk getNoiseChunk(ChunkPos startChunk, int numChunks) {
         NoiseSettings noiseSettings = noiseGeneratorSettings.noiseSettings();
-        NoiseChunk noiseChunk = new NoiseChunk(
-                (numChunks * 16) / noiseSettings.getCellWidth(),
+        int width = numChunks * 16;
+        return new NoiseChunk(
                 randomState,
-                startChunk.getMinBlockX(),
-                startChunk.getMinBlockZ(),
-                noiseSettings,
-                DensityFunctions.BeardifierMarker.INSTANCE,
+                null,
                 noiseGeneratorSettings,
                 ((NoiseBasedChunkGeneratorAccessor) chunkGenerator).getGlobalFluidPicker().get(),
-                Blender.empty()
+                Blender.empty(),
+                new DensityVolume(width, noiseSettings.height(), width,
+                        startChunk.getMinBlockX(), noiseSettings.minY(), startChunk.getMinBlockZ())
         );
-        if (!keepAquifer) {
-            ((NoiseChunkAccessor) noiseChunk).setAquifer(new EmptyAquifer());
-        }
-        return noiseChunk;
     }
 
     public NoiseGeneratorSettings noiseGeneratorSettings() {
