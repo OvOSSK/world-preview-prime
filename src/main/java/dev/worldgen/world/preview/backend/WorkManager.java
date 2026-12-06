@@ -37,6 +37,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Comparator;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiFunction;
 
 import static dev.worldgen.world.preview.WorldPreview.LOGGER;
@@ -46,6 +47,7 @@ public class WorkManager {
     public static final int Y_BLOCK_STRIDE = 1 << Y_BLOCK_SHIFT;
 
     private final Object completedSynchro = new Object();
+    private final AtomicLong resultRevision = new AtomicLong();
 
     private WorldOptions worldOptions;
     private LevelStem levelStem;
@@ -80,6 +82,10 @@ public class WorkManager {
     public WorkManager(RenderSettings renderSettings, WorldPreviewConfig config) {
         this.config = config;
         this.renderSettings = renderSettings;
+    }
+
+    public long resultRevision() {
+        return resultRevision.get();
     }
 
     public Executor lifecycleExecutor() {
@@ -398,16 +404,16 @@ public class WorkManager {
         WorkBatch[] batches = new WorkBatch[batchSize == 1 ? size : (size / batchSize) + 1];
         if (batchSize > 1) {
             int batchIdx = 0;
-            batches[batchIdx] = new WorkBatch(new ArrayList<>(batchSize), completedSynchro, previewData);
+            batches[batchIdx] = new WorkBatch(new ArrayList<>(batchSize), completedSynchro, previewData, resultRevision::incrementAndGet);
             for (int i = 0; i < size; ++i) {
                 batches[batchIdx].workUnits.add(toQueue[i]);
                 if (batches[batchIdx].workUnits.size() >= batchSize) {
-                    batches[++batchIdx] = new WorkBatch(new ArrayList<>(batchSize), completedSynchro, previewData);
+                    batches[++batchIdx] = new WorkBatch(new ArrayList<>(batchSize), completedSynchro, previewData, resultRevision::incrementAndGet);
                 }
             }
         } else {
             for (int i = 0; i < size; ++i) {
-                batches[i] = new WorkBatch(List.of(toQueue[i]), completedSynchro, previewData);
+                batches[i] = new WorkBatch(List.of(toQueue[i]), completedSynchro, previewData, resultRevision::incrementAndGet);
             }
         }
 

@@ -37,11 +37,14 @@ import org.jetbrains.annotations.NotNull;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 
 import static dev.worldgen.world.preview.client.WorldPreviewComponents.MSG_ERROR_SETUP_FAILED;
 import static dev.worldgen.world.preview.client.WorldPreviewComponents.MSG_PREVIEW_SETUP_LOADING;
 
 public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
+    private static final long RESULT_REFRESH_INTERVAL = TimeUnit.MILLISECONDS.toNanos(50);
+
     private final Minecraft minecraft;
     private final PreviewDisplayDataProvider dataProvider;
     private final WorkManager workManager;
@@ -51,6 +54,10 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
     private Short2LongMap visibleStructures;
     private NativeImage previewImg;
     private DynamicTexture previewTexture;
+    private TextureView textureView;
+    private List<RenderHelper> renderData = List.of();
+    private long textureRevision;
+    private long textureRefreshedAt;
     private long[] workingVisibleBiomes;
     private long[] workingVisibleStructures;
     private int[] colorMap;
@@ -103,6 +110,8 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
     }
 
     public void resizeImage() {
+        textureView = null;
+        renderData = List.of();
         closeDisplayTextures();
         previewImg = new NativeImage(NativeImage.Format.RGBA, texWidth, texHeight, true);
         previewTexture = new DynamicTexture(() -> "world_preview:preview", previewImg);
@@ -130,7 +139,8 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
     }
 
     public void reloadData() {
-        // Cleanup previous
+        textureView = null;
+        renderData = List.of();
         closeIconTextures();
 
         PreviewData.BiomeData[] rawBiomeMap = dataProvider.previewData().biomeId2BiomeData();
@@ -233,13 +243,11 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
                 graphics.centeredText(minecraft.font, MSG_PREVIEW_SETUP_LOADING, centerX, centerY, 0xFFFFFFFF);
             } else if (workManager.isSetup()) {
                 queueGeneration();
-                Arrays.fill(workingVisibleBiomes, (short) 0);
-                Arrays.fill(workingVisibleStructures, (short) 0);
-                Arrays.stream(hoverHelperGrid).forEach(cell -> cell.entries.clear());
-                final List<RenderHelper> renderData = generateRenderData();
-                updateTexture(renderData);
-
-                previewTexture.upload();
+                refreshPreviewTexture();
+                Arrays.fill(workingVisibleStructures, 0L);
+                for (StructHoverHelperCell cell : hoverHelperGrid) {
+                    cell.entries.clear();
+                }
 
                 // Render the main texture
                 WorldPreviewClient.renderTexture(graphics, previewTexture, xMin, yMin, xMax, yMax);
@@ -295,6 +303,29 @@ public class PreviewDisplay extends AbstractWidget implements AutoCloseable {
             graphics.text(minecraft.font, Component.translatable("world_preview.preview-display.frametime",
                     sum / frametimes.size()), 5, 5, 0xFFFFFFFF);
         }
+    }
+
+    private record TextureView(PreviewStorage storage, BlockPos center, RenderSettings.RenderMode mode,
+                               int quartExpand, int quartStride, short selectedBiome, boolean highlightCaves) {}
+
+    private void refreshPreviewTexture() {
+        TextureView view = new TextureView(workManager.previewStorage(), center(), renderSettings.mode,
+                renderSettings.quartExpand(), renderSettings.quartStride(), selectedBiomeId, highlightCaves);
+        boolean viewChanged = !view.equals(textureView);
+        long revision = workManager.resultRevision();
+        long now = System.nanoTime();
+        if (!viewChanged && (revision == textureRevision || now - textureRefreshedAt < RESULT_REFRESH_INTERVAL)) {
+            return;
+        }
+        if (viewChanged) {
+            renderData = generateRenderData();
+        }
+        Arrays.fill(workingVisibleBiomes, 0L);
+        updateTexture(renderData);
+        previewTexture.upload();
+        textureView = view;
+        textureRevision = revision;
+        textureRefreshedAt = now;
     }
 
     private record TextureCoordinate(int x, int z) {}

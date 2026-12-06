@@ -16,12 +16,14 @@ public class WorkBatch {
     public final List<WorkUnit> workUnits;
     private final Object completedSynchro;
     private final PreviewData previewData;
+    private final Runnable onResultAvailable;
     private volatile boolean isCanceled = false;
 
-    public WorkBatch(List<WorkUnit> workUnits, Object completedSynchro, PreviewData previewData) {
+    public WorkBatch(List<WorkUnit> workUnits, Object completedSynchro, PreviewData previewData, Runnable onResultAvailable) {
         this.workUnits = workUnits;
         this.completedSynchro = completedSynchro;
         this.previewData = previewData;
+        this.onResultAvailable = onResultAvailable;
     }
 
     public boolean isCanceled() {
@@ -52,7 +54,10 @@ public class WorkBatch {
                 workUnits.forEach(WorkUnit::markCompleted);
             }
 
-            applyChunkResult(res);
+            if (!res.isEmpty()) {
+                applyChunkResult(res);
+                onResultAvailable.run();
+            }
         } catch (Exception e) {
             e.printStackTrace();
         }
